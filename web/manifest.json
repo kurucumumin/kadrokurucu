@@ -1,0 +1,35 @@
+{
+    "name": "KadroKurucu",
+    "short_name": "KadroKurucu",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#1B5E20",
+    "theme_color": "#1B5E20",
+    "description": "Pozisyon ve rating dengesine göre 6v6, 7v7 ve 8v8 futbol takımları oluştur.",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

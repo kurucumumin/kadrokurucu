@@ -1,0 +1,9 @@
+{
+  "app_name": "KadroKurucu",
+  "android_application_id": "com.kadrokurucu.app",
+  "ios_bundle_id": "com.kadrokurucu.app",
+  "support_email": "support@kadrokurucu.com",
+  "privacy_url": "https://kadrokurucu.com/privacy.html",
+  "terms_url": "https://kadrokurucu.com/terms.html",
+  "account_deletion_url": "https://kadrokurucu.com/account-delete.html"
+}

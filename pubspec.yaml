@@ -1,0 +1,42 @@
+name: kadro_kurucu_app
+description: "KadroKurucu - dengeli halı saha takımları, taktik, maç geçmişi ve oyuncu istatistikleri."
+publish_to: 'none'
+version: 2.14.0+20
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: 1.0.6
+  flutter_rating_bar: 4.0.1
+  shared_preferences: 2.2.3
+  share_plus: 13.3.1
+  supabase_flutter: 2.15.4
+  file_picker: 12.0.0
+  video_player: 2.9.5
+  url_launcher: 6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/store/app_icon_1024.png"
+  min_sdk_android: 24
+  remove_alpha_ios: true
+  adaptive_icon_background: "#1B5E20"
+  adaptive_icon_foreground: "assets/store/app_icon_1024.png"
+  web:
+    generate: true
+    image_path: "assets/store/app_icon_1024.png"
+    background_color: "#1B5E20"
+    theme_color: "#1B5E20"
