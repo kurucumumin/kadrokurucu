@@ -81,7 +81,7 @@ class AdaptiveSection extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? scheme.surface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: scheme.outlineVariant.withOpacity(.55)),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
       ),
       child: child,
     );

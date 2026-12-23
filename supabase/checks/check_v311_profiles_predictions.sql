@@ -1,0 +1,4 @@
+-- Read-only post-install checks. Expected: all booleans true.
+SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='matches' AND column_name IN ('weather_condition','temperature_c');
+SELECT c.relname,c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname='public' AND c.relname IN ('player_bio_v311','account_avatar_v311','player_skills_v311')) OR (n.nspname='kadro_prediction_private' AND c.relname='match_predictions_v311');
+SELECT has_function_privilege('authenticated','public.match_prediction_v311(text,text)','EXECUTE') AS authenticated_can_vote, NOT has_function_privilege('anon','public.match_prediction_v311(text,text)','EXECUTE') AS anon_blocked, NOT has_table_privilege('authenticated','kadro_prediction_private.match_predictions_v311','SELECT') AS individual_votes_private;

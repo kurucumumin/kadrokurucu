@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/formation.dart';
 import '../models/player.dart';
 import '../models/position.dart';
+import 'team_jersey.dart';
 
 class FootballField extends StatelessWidget {
   final String title;
@@ -15,6 +16,7 @@ class FootballField extends StatelessWidget {
   final void Function(String sourceSlotId, String targetSlotId)? onPlayerDrop;
   final Color teamColor;
   final bool shareMode;
+  final JerseyStyle jerseyStyle;
 
   const FootballField({
     super.key,
@@ -26,6 +28,7 @@ class FootballField extends StatelessWidget {
     this.onPlayerDrop,
     this.teamColor = const Color(0xFF1565C0),
     this.shareMode = false,
+    this.jerseyStyle = JerseyStyle.solid,
   });
 
   double _sumRating() => slots.values.fold(0.0, (sum, player) => sum + player.rating);
@@ -126,7 +129,7 @@ class FootballField extends StatelessWidget {
                       color: roleColor.withOpacity(.14),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.sports_soccer, size: 16, color: roleColor),
+                    child: Center(child: TeamJersey(color: teamColor, style: jerseyStyle, size: 23)),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
@@ -307,14 +310,7 @@ class FootballField extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 9,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: teamColor,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
+              TeamJersey(color: teamColor, style: jerseyStyle, size: 34),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(

@@ -1,0 +1,26 @@
+KadroKurucu 2.16.0+22 — Sezon, Bildirimler, Sosyal Paylaşım
+Referans: orijinal kaynak + 2.15.0 build21 + istatistik uyarı düzeltmesi.
+1. Veritabanı yedeği al; test ortamında 20261202_v216_notifications.sql çalıştır.
+   Önceki v2.12 ve v2.15 MVP migration'ları ve pg_cron gereklidir.
+2. ZIP içindeki lib/ ve pubspec.yaml dosyalarını proje köküne çıkar.
+3. flutter pub get; flutter analyze; flutter test
+4. Testler geçerse flutter build web --release --dart-define-from-file=supabase.dev.json
+
+Kontrol listesi (çalıştırılmadı):
+- Sezon ekranında 2026/Kasım ve tüm yıl toplamlarını maç geçmişiyle karşılaştır.
+- Boş ay, eski yıl, eşit lider ve MVP sonucu olmayan maçları kontrol et.
+- Test maçını tamamla; oyuncu ve oyuncuya bağlı olmayan giriş yapmış hesapta MVP açılış bildirimi görünmeli.
+- Son bir saat içinde oy vermemiş hesapta bir hatırlatma; oy vermiş hesapta hiç hatırlatma olmamalı.
+- MVP cron tamamlandığında sonuç bildirimi tek kez gelmeli; beraberlikte kazanan yok yazmalı.
+- Planlanan maç için katılan/kadroda olan hesaplara son bir saat içinde bir hatırlatma gelmeli.
+- Yeni maç ve kadro bildirimleri önceki v2.12 tetikleyicilerini kullanır; yeni sistem bunları değiştirmez.
+- Bildirime tıklayıp güncel maçın açıldığını doğrula.
+- Sonuç, MVP ve oyuncu istatistiği PNG paylaşımını web, Android, iOS'ta dene.
+- MVP oylaması açıkken MVP paylaşım butonu görünmemeli.
+- Mobil dar ekran ve koyu tema kontrolü yap.
+- SQL kontrol: select jobname,schedule,active from cron.job where jobname in ('kadro-reminders-v216','kadro-mvp-finalize-v215');
+
+Sezon takvim yılı/ay, cihazın yerel saatine göre hesaplanır; ayrı sezon tablosu yoktur.
+Bildirimler uygulama içidir (push/FCM/APNs yok). Hatırlatma işi 5 dakikada bir çalışır.
+PNG paylaşımı cihaz/tarayıcının paylaşım desteğine bağlıdır.
+Flutter/Dart/PostgreSQL bu ortamda bulunmadığından derleme ve SQL çalışma testi yapılmamıştır.

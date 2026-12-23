@@ -1,0 +1,29 @@
+KADROKURUCU 3.1.0+29 - UX / MAC GUNU
+Temel: orijinal proje ZIP + v3.0.1 yamalari + v3.0.2 paketi. Yeni SQL yok.
+
+1. Mevcut v3.0.2 kaynak kodunun yedegini al. ZIP dosyalarini proje kokune ayni yollarla kopyala.
+2. Proje kokunde PowerShell: powershell -ExecutionPolicy Bypass -File .\scripts\build_web.ps1
+   Script clean, pub get, analyze, test ve release build yapar; Flutter surumunde varsa web-content-hash ve pwa-strategy=none kullanir.
+   version.json 3.1.0+29 ve kadro_version.js kontrol edilir. Yeni build cikisi build/web.
+3. Yalnizca /home/kadrokur/public_html/ icindeki mevcut yayin dosyalarinin yedegini al. Ana dizinde veya halisahasepeti.com icinde islem yapma.
+   build/web ICERIGINI yukle; .htaccess, SEO dosyalari ve .well-known gibi hosting dosyalarini koru.
+   Once asset/JS, en son index.html ve version.json yukle; eski hash'li dosyalari hemen silme.
+   web_cache_headers_v310.txt istege bagli ornektir; mevcut .htaccess'in yerine koyma. Hosting destegiyle kontrol et.
+4. Ilk geciste eski Service Worker varsa tarayiciyi bir defa guncelle/yenile (gizli sekmede de kontrol). Yeni versiyon algilayici ancak v3.1.0 yuklendikten sonra calisir.
+   Web versiyon denetimi odaklanmada ve 2 dakikada bir yapilir. Kullanici onayi olmadan yeniden yuklemez. Yeni release'de pubspec.yaml, lib/models/app_version.dart,
+   web/kadro_version.js, web/index.html ve scriptteki beklenen build numarasini birlikte artir.
+   iOS/Android surum numarasi profilde gorulur, yeni magazadan surum sorgulama/push update bu pakette yok.
+5. Android: flutter build appbundle --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+   iOS: GitHub + mevcut Codemagic akisiyla 3.1.0+29 derlemesi.
+
+QA:
+- Admin profilinde altin kalkan; Organizatorde mavi; Oyuncuda normal. Yetki sistemi degismez.
+- Futbol mac gunu: kadrodaki onaylar ve kadro disi onaylar ayri, eksik onay sayisi, geri sayim, paylasim, son alinan canli skor/yenile.
+- Hatirlatma mevcut send_attendance_reminder_v212 RPC ile yalnizca yetkili kullanicinin onayi uzerine uygulama ici gonderilir. Mevcut RPC tum bagli, cevap yok/belirsiz hesaplari hedefler (yalniz kadroya sinirli degildir); ayni mac icin dedupe vardir. Arka plan push/zamanlama yok.
+- Katilim geri cekme, para havuzu, MVP Admin, son 5 mac, kadro disi oyuncu degistirme ve voleybol pasor/takas yapilarini tekrar test et.
+- Futbol: istatistiklerde oyuncu profili sec, diger oyuncuyu karsilastir, Son 5/10/20 mac form ve gol/asist grafigi, rozet hedeflerini gor.
+- Basketbol/voleybol: sezon kartinda oyuncu sec, son 10 mac sayi grafigi, sezon rozetleri ve iki oyuncu karsilastirma. Mac gunu katilim/forma modulu futbol kapsaminda.
+- Futbol kadro onizlemesinde Forma ve takim tasarla: renk, duz/cizgili/parcali, ozel ad; PNG paylasiminda ayni gorunum. Renkler mevcut mac kaydinda saklanir; desen ve ad sadece mevcut kadro/PNG, kalici DB alani yok.
+- Web surum uyarisi icin test ortaminda daha yuksek build iceren version.json kullan; eski/esit build uyarmaz, guncelleme onay ister; oturum/storage silinmez.
+- Node testi: node scripts/test_web_version.cjs. Flutter: flutter test. Canli hosting veya Supabase'de degisiklik yapilmadi.
+- Bu ortamda Flutter ve PowerShell SDK bulunmadigi icin Flutter analyze/test/build ve script calistirilamadi. Node surum kontrol testi gecti. Gercek cihaz testi gereklidir.

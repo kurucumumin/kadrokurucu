@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/attendance.dart';
+import '../models/match_atmosphere.dart';
+import '../widgets/match_planning_fields.dart';
+import '../widgets/match_prediction_card.dart';
 import '../models/formation.dart';
 import '../models/match_record.dart';
 import '../models/player.dart';
@@ -12,6 +15,7 @@ import '../services/team_generator.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/football_field.dart';
 import '../widgets/share_lineup_dialog.dart';
+import '../widgets/team_jersey.dart';
 import '../widgets/star_rating_input.dart';
 
 class TeamBuilderPage extends StatefulWidget {
@@ -26,7 +30,9 @@ class TeamBuilderPage extends StatefulWidget {
 class _TeamBuilderPageState extends State<TeamBuilderPage> {
   final _nameController = TextEditingController();
   final _matchTitleController = TextEditingController();
-  final _venueController = TextEditingController();
+  final _venueController = TextEditingController(text: defaultMatchVenue);
+  String _weatherCondition = '';
+  int? _temperatureC;
   final _notesController = TextEditingController();
   final _fieldSectionKey = GlobalKey();
 
@@ -39,6 +45,8 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   final List<TeamResult> _undoStack = [];
   String? _error;
   int _variationSeed = 0;
+  final Map<int, TeamSide> _lockedTeams = {};
+  bool _loadingPrevious = false;
   int _mobileVisibleTeam = 0;
   TeamSide? _selectedSwapTeam;
   String? _selectedSwapSlot;
@@ -51,6 +59,30 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   Color _teamAColor = const Color(0xFF1565C0);
   Color _teamBColor = const Color(0xFFC62828);
 
+  JerseyStyle _jerseyA = JerseyStyle.solid, _jerseyB = JerseyStyle.solid;
+  String _nameA = 'Takım A', _nameB = 'Takım B';
+
+  Future<void> _customizeTeams() async {
+    var colorA = _teamAColor, colorB = _teamBColor;
+    var styleA = _jerseyA, styleB = _jerseyB;
+    var nameA = _nameA, nameB = _nameB;
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, change) {
+      Widget team(bool a) {
+        final color = a ? colorA : colorB;
+        final style = a ? styleA : styleB;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [TeamJersey(color: color, style: style, size: 52), const SizedBox(width: 12), Text(a ? 'Takım A' : 'Takım B', style: const TextStyle(fontWeight: FontWeight.w800))]),
+          TextFormField(initialValue: a ? nameA : nameB, maxLength: 24, decoration: const InputDecoration(labelText: 'Paylaşım takım adı'), onChanged: (v) { if (a) { nameA = v; } else { nameB = v; } }),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final c in _teamColors) Tooltip(message: c == color ? 'Seçili renk' : 'Forma rengi', child: ChoiceChip(label: CircleAvatar(radius: 9, backgroundColor: c), selected: c == color, onSelected: (_) => change(() { if (a) { colorA = c; } else { colorB = c; } }))) ]),
+          Wrap(spacing: 6, children: [for (final option in JerseyStyle.values) ChoiceChip(label: Text(switch(option) { JerseyStyle.solid => 'Düz', JerseyStyle.striped => 'Çizgili', JerseyStyle.split => 'Parçalı' }), selected: option == style, onSelected: (_) => change(() { if (a) { styleA = option; } else { styleB = option; } }))]),
+        ]);
+      }
+      return AlertDialog(title: const Text('Forma ve takım görünümü'), scrollable: true, content: Column(mainAxisSize: MainAxisSize.min, children: [team(true), const Divider(), team(false), const SizedBox(height: 12), const Text('Renkler maç kaydına yazılır. Forma modeli ve takım adı bu kadro önizlemesi ve PNG paylaşımı için geçerlidir.'), if (colorA == colorB) const Text('Takımları ayırt etmek için farklı renk seç.', style: TextStyle(fontWeight: FontWeight.w800))]), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')), FilledButton(onPressed: colorA == colorB ? null : () => Navigator.pop(ctx, true), child: const Text('Uygula'))]);
+    }));
+    if (accepted != true || !mounted) return;
+    setState(() { _teamAColor = colorA; _teamBColor = colorB; _jerseyA = styleA; _jerseyB = styleB; _nameA = nameA.trim().isEmpty ? 'Takım A' : nameA.trim(); _nameB = nameB.trim().isEmpty ? 'Takım B' : nameB.trim(); });
+  }
+
   static const _teamColors = [
     Color(0xFF1565C0),
     Color(0xFFC62828),
@@ -58,6 +90,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     Color(0xFFF57C00),
     Color(0xFF00897B),
     Color(0xFF37474F),
+    Color(0xFF2E7D32), Color(0xFFF9A825), Color(0xFF263238), Color(0xFFE0E0E0),
   ];
 
   int get _requiredPlayers => _teamSize.totalPlayers;
@@ -71,7 +104,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     super.dispose();
   }
 
-  List<Player> get _selectedPlayers => widget.controller.players
+  List<Player> get _selectedPlayers => widget.controller.footballPlayers
       .where((player) => player.isAvailableThisWeek)
       .toList();
 
@@ -116,6 +149,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       return;
     }
     await widget.controller.setAvailability(player.id, selected);
+    if (!selected) _lockedTeams.remove(player.id);
     if (mounted) setState(_invalidateResult);
   }
 
@@ -163,7 +197,11 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _toast('Önce maç adını yazmalısın.');
       return;
     }
-    if (_creatingMatch) return;
+    if (_creatingMatch || _loadingPrevious) return;
+    if (_draftMatchId != null && widget.controller.matches.any((m) => m.id == _draftMatchId && (m.isLive || m.isLivePaused || m.isCompleted))) {
+      _toast('Başlamış veya tamamlanmış maçın kadrosu buradan değiştirilemez.');
+      return;
+    }
 
     TeamResult result;
     try {
@@ -172,6 +210,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
         _selectedPlayers,
         formation: _formation,
         variationSeed: _variationSeed,
+        lockedTeams: _lockedTeams,
         balancingRatings: widget.controller.balancingRatingsFor(_selectedPlayers),
       );
       setState(() {
@@ -197,6 +236,8 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       playedAt: _scheduledAt,
       venue: _venueController.text.trim(),
       notes: _notesController.text.trim(),
+      weatherCondition: _weatherCondition,
+      temperatureC: _temperatureC,
       durationMinutes: _durationMinutes,
       title: title,
       teamSizeLabel: _teamSize.label,
@@ -255,7 +296,9 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _draftMatchId = null;
       _draftCreatedAt = null;
       _matchTitleController.clear();
-      _venueController.clear();
+      _venueController.text = defaultMatchVenue;
+      _weatherCondition = '';
+      _temperatureC = null;
       _notesController.clear();
       _scheduledAt = DateTime.now().add(const Duration(days: 1));
       _durationMinutes = 60;
@@ -266,7 +309,9 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _selectedSwapTeam = null;
       _selectedSwapSlot = null;
       _variationSeed = 0;
+      _lockedTeams.clear();
       _draftAttendance = {};
+      _jerseyA = JerseyStyle.solid; _jerseyB = JerseyStyle.solid; _nameA = 'Takım A'; _nameB = 'Takım B';
     });
   }
 
@@ -298,8 +343,10 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _draftCreatedAt = match.playedAt;
       _draftAttendance = Map<int, AttendanceStatus>.from(match.attendanceByPlayerId);
       _matchTitleController.text = match.title;
-      _venueController.text = match.venue;
+      _venueController.text = normalizeMatchVenue(match.venue);
       _notesController.text = match.notes;
+      _weatherCondition = match.weatherCondition;
+      _temperatureC = match.temperatureC;
       _scheduledAt = match.playedAt;
       _durationMinutes = match.durationMinutes;
       _teamSize = size;
@@ -309,8 +356,73 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _undoStack.clear();
       _error = null;
       _variationSeed = 0;
+      _lockedTeams.clear();
     });
     _toast('Planlı maç yüklendi. “Geliyorum” diyen oyuncular otomatik seçildi.');
+  }
+
+  Future<void> _copyPreviousMatch() async {
+    if (_creatingMatch || _loadingPrevious) return;
+    final previous = widget.controller.matches.where((m) => m.isCompleted && m.hasLineup).toList()
+      ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
+    if (previous.isEmpty) return;
+    final match = previous.first;
+    final ids = match.allPlayers.map((p) => p.id).toSet();
+    final current = widget.controller.footballPlayers.where((p) => ids.contains(p.id)).toList();
+    final size = TeamSize.values.firstWhere((s) => s.label == match.teamSizeLabel, orElse: () => TeamSize.eight);
+    setState(() => _loadingPrevious = true);
+    try {
+      await widget.controller.clearAvailability();
+      for (final player in current.take(size.totalPlayers)) {
+        await widget.controller.setAvailability(player.id, true);
+      }
+      if (!mounted) return;
+      _startNewMatch();
+      setState(() {
+        _teamSize = size;
+        _formation = formationById(match.formationId, fallback: size);
+        _matchTitleController.text = match.title;
+        final previousVenue = normalizeMatchVenue(match.venue);
+        _venueController.text = matchVenues.contains(previousVenue) ? previousVenue : defaultMatchVenue;
+        _durationMinutes = match.durationMinutes;
+        _jerseyA = JerseyStyle.solid; _jerseyB = JerseyStyle.solid; _nameA = 'Takım A'; _nameB = 'Takım B';
+        _teamAColor = Color(match.teamAColorValue);
+        _teamBColor = Color(match.teamBColorValue);
+      });
+      _toast('Önceki maçtan ${current.length} oyuncu seçildi. Yeni tarih ve kadroyu kontrol et.');
+    } catch (_) {
+      if (mounted) _toast('Önceki kadro yüklenemedi. Oyuncu seçimini kontrol et.');
+    } finally {
+      if (mounted) setState(() => _loadingPrevious = false);
+    }
+  }
+
+  Future<void> _configureLocks() async {
+    final draft = Map<int, TeamSide>.from(_lockedTeams);
+    final selected = await showDialog<Map<int, TeamSide>>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Takıma sabitle'),
+        content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final player in _selectedPlayers) ListTile(
+            title: Text(player.name),
+            trailing: DropdownButton<String>(
+              value: draft[player.id]?.name ?? 'free',
+              items: const [DropdownMenuItem(value: 'free', child: Text('Serbest')), DropdownMenuItem(value: 'a', child: Text('Takım A')), DropdownMenuItem(value: 'b', child: Text('Takım B'))],
+              onChanged: (value) => update(() {
+                if (value == 'a') { draft[player.id] = TeamSide.a; }
+                else if (value == 'b') { draft[player.id] = TeamSide.b; }
+                else { draft.remove(player.id); }
+              }),
+            ),
+          )],
+        ))),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('İptal')), FilledButton(onPressed: () => Navigator.pop(context, draft), child: const Text('Uygula'))],
+      )),
+    );
+    if (!mounted || selected == null) return;
+    setState(() { _lockedTeams..clear()..addAll(selected); });
   }
 
   void _pushUndo() {
@@ -393,6 +505,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
         result: result,
         teamAColor: _teamAColor,
         teamBColor: _teamBColor,
+        jerseyA: _jerseyA, jerseyB: _jerseyB, nameA: _nameA, nameB: _nameB,
         title: _matchTitleController.text.trim().isEmpty ? 'Halı Saha Maçı' : _matchTitleController.text.trim(),
       ),
     );
@@ -465,6 +578,8 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
               if (_result != null) ...[
                 SizedBox(height: context.isCompact ? 14 : 18),
                 _buildResultSection(),
+                for (final match in widget.controller.matches.where((m) => m.id == _draftMatchId && m.teamASlots.isNotEmpty && m.teamBSlots.isNotEmpty))
+                  MatchPredictionCard(key: ValueKey(match.id), controller: widget.controller, match: match),
               ],
             ],
           ),
@@ -607,16 +722,16 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     final selectedCount = _selectedPlayers.length;
     final canGenerate = selectedCount == _requiredPlayers &&
         _matchTitleController.text.trim().isNotEmpty &&
-        !_creatingMatch;
+        !_creatingMatch && !_loadingPrevious;
     final scheme = Theme.of(context).colorScheme;
     final pendingMatches = widget.controller.matches
-        .where((match) => !match.isCompleted)
+        .where((match) => !match.isCompleted && !match.isLive && !match.isLivePaused)
         .toList()
       ..sort((a, b) => a.playedAt.compareTo(b.playedAt));
     final activeDraftId = pendingMatches.any((match) => match.id == _draftMatchId)
         ? _draftMatchId
         : null;
-    final sorted = [...widget.controller.players]
+    final sorted = [...widget.controller.footballPlayers]
       ..sort((a, b) {
         if (a.isAvailableThisWeek != b.isAvailableThisWeek) {
           return a.isAvailableThisWeek ? -1 : 1;
@@ -672,6 +787,11 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
             ),
             const SizedBox(height: 10),
           ],
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(onPressed: _creatingMatch || _loadingPrevious || !widget.controller.matches.any((m) => m.isCompleted && m.hasLineup) ? null : _copyPreviousMatch, icon: const Icon(Icons.copy), label: const Text('Önceki maçtan oluştur')),
+            OutlinedButton.icon(onPressed: _creatingMatch || _loadingPrevious || _selectedPlayers.isEmpty ? null : _configureLocks, icon: const Icon(Icons.lock_outline), label: Text('Takıma sabitle (${_lockedTeams.length})')),
+          ]),
+          const SizedBox(height: 10),
           TextField(
             controller: _matchTitleController,
             onChanged: (_) => setState(() {}),
@@ -696,14 +816,8 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
                 icon: const Icon(Icons.schedule_outlined),
                 label: Text(_scheduledTimeLabel),
               );
-              final venue = TextField(
-                controller: _venueController,
-                decoration: const InputDecoration(
-                  labelText: 'Saha / Konum',
-                  hintText: 'Örn. Arena Halı Saha',
-                  prefixIcon: Icon(Icons.location_on_outlined),
-                ),
-              );
+              final venue = MatchVenueField(value: _venueController.text,
+                onChanged: (v) => setState(() => _venueController.text = v));
               final duration = DropdownButtonFormField<int>(
                 value: _durationMinutes,
                 decoration: const InputDecoration(labelText: 'Maç süresi'),
@@ -741,6 +855,10 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
               );
             },
           ),
+          const SizedBox(height: 9),
+          MatchAtmosphereFields(condition: _weatherCondition, temperature: _temperatureC,
+            onCondition: (v) => setState(() => _weatherCondition = v),
+            onTemperature: (v) => setState(() => _temperatureC = v)),
           const SizedBox(height: 9),
           TextField(
             controller: _notesController,
@@ -1029,6 +1147,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           BalanceCard(result: result),
+          const Padding(padding: EdgeInsets.only(top: 8), child: Text('Denge puanı, toplam oyuncu gücü (%58) ve pozisyon bazlı denge (%42) üzerinden hesaplanır. Sabitlenen oyuncular alternatiflerde korunur.')), 
           const SizedBox(height: 12),
           _buildResultActions(),
           const SizedBox(height: 12),
@@ -1081,7 +1200,8 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     final result = _result!;
     return FootballField(
       key: key,
-      title: side == TeamSide.a ? 'Takım A' : 'Takım B',
+      title: side == TeamSide.a ? _nameA : _nameB,
+      jerseyStyle: side == TeamSide.a ? _jerseyA : _jerseyB,
       formation: result.formation,
       slots: result.slotsFor(side),
       teamColor: side == TeamSide.a ? _teamAColor : _teamBColor,
@@ -1098,33 +1218,15 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         OutlinedButton.icon(onPressed: _creatingMatch ? null : () => _generate(alternative: true), icon: const Icon(Icons.shuffle), label: const Text('Yeni Kadro Öner')),
-        OutlinedButton.icon(onPressed: _startNewMatch, icon: const Icon(Icons.add_circle_outline), label: const Text('Yeni Maç Başlat')),
+        OutlinedButton.icon(onPressed: _creatingMatch || _loadingPrevious ? null : _startNewMatch, icon: const Icon(Icons.add_circle_outline), label: const Text('Yeni Maç Başlat')),
         OutlinedButton.icon(onPressed: _undoStack.isEmpty ? null : _undo, icon: const Icon(Icons.undo), label: const Text('Geri Al')),
         OutlinedButton.icon(onPressed: _automaticResult == null ? null : _resetManualChanges, icon: const Icon(Icons.restart_alt), label: const Text('Otomatik Dizilişe Dön')),
         FilledButton.icon(onPressed: _openShare, icon: const Icon(Icons.ios_share), label: const Text('Kadroyu Paylaş')),
-        _colorPicker('A', _teamAColor, (color) => setState(() => _teamAColor = color)),
-        _colorPicker('B', _teamBColor, (color) => setState(() => _teamBColor = color)),
+        OutlinedButton.icon(onPressed: _creatingMatch ? null : _customizeTeams, icon: const Icon(Icons.checkroom_outlined), label: const Text('Forma ve takım tasarla')),
       ],
     );
   }
 
-  Widget _colorPicker(String team, Color selected, ValueChanged<Color> onChanged) {
-    return PopupMenuButton<Color>(
-      tooltip: 'Takım $team rengi',
-      onSelected: onChanged,
-      itemBuilder: (context) => _teamColors.map((color) {
-        return PopupMenuItem<Color>(
-          value: color,
-          child: Row(children: [CircleAvatar(radius: 9, backgroundColor: color), const SizedBox(width: 9), Text(color == selected ? 'Seçili renk' : 'Bu rengi kullan')]),
-        );
-      }).toList(),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(10)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [Text('Takım $team'), const SizedBox(width: 7), CircleAvatar(radius: 8, backgroundColor: selected)]),
-      ),
-    );
-  }
 
 }
 

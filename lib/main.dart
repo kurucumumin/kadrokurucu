@@ -1,10 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'screens/home_shell.dart';
+import 'screens/access_gate.dart';
 import 'services/app_controller.dart';
 import 'services/storage_service.dart';
 import 'services/supabase_config.dart';
@@ -36,16 +34,10 @@ Future<void> main() async {
     StorageService(preferences),
     remoteRepository: remoteRepository,
   );
-  // Paint immediately from the last local cache. Cloud data is refreshed in
-  // the background so Supabase/network latency never blocks the first frame.
-  controller.loadCachedState();
-  if (startupCloudError != null) controller.syncError = startupCloudError;
-
+  // Never restore an unscoped roster before identity and membership checks.
+  controller.darkMode = controller.storage.loadDarkMode();
+  controller.syncError = startupCloudError;
   runApp(KadroKurucuApp(controller: controller));
-
-  if (remoteRepository != null) {
-    unawaited(controller.syncInitialRemote());
-  }
 }
 
 class KadroKurucuApp extends StatefulWidget {
@@ -102,10 +94,7 @@ class _KadroKurucuAppState extends State<KadroKurucuApp> {
       themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
       // Keep Navigator/Overlay/InheritedWidgets stable. Controller changes
       // rebuild only the application's home content.
-      home: AnimatedBuilder(
-        animation: widget.controller,
-        builder: (context, _) => HomeShell(controller: widget.controller),
-      ),
+      home: AccessGate(controller: widget.controller),
     );
   }
 }

@@ -1,0 +1,7 @@
+KadroKurucu 3.0.0+33 — birlesik onizleme / kismi kapsam
+Taban: 2.23.0+30. Sadece degisen dosyalar.
+1. Yedek al, once test DB'de supabase/checks/apply_v300_preview.sql calistir.
+2. check_v300_preview.sql calistir. 5 tablo RLS true; anon_community_read, auth_community_truncate, auth_owner_update, anon_join, private_usage false; auth_join true. jersey_update, vote_update true; voter_update false.
+3. flutter pub get; flutter analyze; flutter test; flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+4. Test: iki farkli hesapla topluluk olustur, tek kullanimlik davetle katil, farkli toplulukta ligi gorup goremedigini kontrol et, uye skor yazamamali. Uc sporda lig/turnuva, manuel fikstur/sonuc. Basketbol/voleybol yeni biten maclarda 24 saat MVP, izleyici oy verebilir, kendi profiline oy veremez, sonucu sure sonu yenile. Eski tamamlanan maclarda yeni oylama yok. Yil bazli sayi listesi, 100 sayi rozeti, forma numarasi, baglanti hatasinda acik mac son skoru ve yazma engeli.
+5. Bu paket tam 3.0 surumu degildir. Eski global maclar ve oyuncular topluluklara tasinmadi; yeni topluluk fiksturleri global maclara bagli degil. Lig tablosu amator 3/1/0 puan sistemi, turnuva manuel. Push, kalici offline kuyruk, profil fotografi, yedekler, rotasyon, geri alma, ileri rozetler, MVP bildirimleri, futbol concurrency, topluluk uyelik yonetimi, otomatik fikstur/bracket, odeme ve dil destegi bekliyor. Playwright sonraki paket. SQL ve Flutter calistirilamadi; canliya dogrudan yayinlama.

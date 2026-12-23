@@ -8,12 +8,15 @@ import 'package:share_plus/share_plus.dart';
 import '../services/team_generator.dart';
 import '../ui/responsive.dart';
 import 'football_field.dart';
+import 'team_jersey.dart';
 
 class ShareLineupDialog extends StatefulWidget {
   final TeamResult result;
   final Color teamAColor;
   final Color teamBColor;
   final String title;
+  final JerseyStyle jerseyA, jerseyB;
+  final String nameA, nameB;
 
   const ShareLineupDialog({
     super.key,
@@ -21,6 +24,8 @@ class ShareLineupDialog extends StatefulWidget {
     required this.teamAColor,
     required this.teamBColor,
     required this.title,
+    this.jerseyA = JerseyStyle.solid, this.jerseyB = JerseyStyle.solid,
+    this.nameA = 'Takım A', this.nameB = 'Takım B',
   });
 
   @override
@@ -141,7 +146,8 @@ class _ShareLineupDialogState extends State<ShareLineupDialog> {
               children: [
                 Expanded(
                   child: FootballField(
-                    title: 'TAKIM A',
+                    title: widget.nameA,
+                    jerseyStyle: widget.jerseyA,
                     formation: result.formation,
                     slots: result.teamASlots,
                     teamColor: widget.teamAColor,
@@ -151,7 +157,8 @@ class _ShareLineupDialogState extends State<ShareLineupDialog> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: FootballField(
-                    title: 'TAKIM B',
+                    title: widget.nameB,
+                    jerseyStyle: widget.jerseyB,
                     formation: result.formation,
                     slots: result.teamBSlots,
                     teamColor: widget.teamBColor,

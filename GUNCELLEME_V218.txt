@@ -1,0 +1,9 @@
+KadroKurucu 2.18.0+24 — ilk Match Experience paketi
+Temel: 2.17.0+23 ve önceki güncellemeler.
+- Önceki tamamlanmış maçın oyuncuları, formatı, taktiği, adı, saha ve süre bilgisi yeni maç taslağına kopyalanır. Tarih yeniden seçilmelidir. Eski maç değişmez.
+- Oyuncular A/B takımına sabitlenebilir. Pozisyon kapasitesi aşılırsa üretim reddedilir. Alternatif üretim mevcut davranışını (taslağa kaydetme) korur.
+- Canlı maç ekranında takım bazlı hızlı gol formu, geri alma onayı ve izleyici modu. Maçlar ekranında CANLI/DURAKLATILDI etiketine dokun. İzleyici modu tek maç verisini 5 saniyede bir sorgular; gerçek zamanlı abonelik değildir.
+- Başlamış maçların kadro düzenleyicide seçilmesi engellenir (istemci kontrolü; eşzamanlı yazma koruması değildir).
+- Yeni SQL yok. Önceki migration'lar gereklidir.
+- Bekleyen: kalıcı yedek listesi, otomatik yedek bildirimi, çevrimdışı olay kuyruğu, atomik/eşzamanlı sunucu güncellemesi, tam adım adım sihirbaz ve gerçek zamanlı abonelik.
+- Flutter/Dart SDK mevcut değil; derleme ve testler çalıştırılmadı. Önce test ortamında flutter pub get, flutter analyze, flutter test. Web: flutter build web --release --dart-define-from-file=supabase.dev.json

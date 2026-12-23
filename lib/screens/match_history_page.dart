@@ -1,3 +1,5 @@
+import '../models/match_atmosphere.dart';
+import '../widgets/match_planning_fields.dart';
 import 'package:flutter/material.dart';
 
 import '../models/attendance.dart';
@@ -14,12 +16,14 @@ class MatchHistoryPage extends StatefulWidget {
   final AppController controller;
   final String? focusMatchId;
   final int focusRequestId;
+  final bool isActive;
 
   const MatchHistoryPage({
     super.key,
     required this.controller,
     this.focusMatchId,
     this.focusRequestId = 0,
+    this.isActive = true,
   });
 
   @override
@@ -27,7 +31,10 @@ class MatchHistoryPage extends StatefulWidget {
 }
 
 class _MatchHistoryPageState extends State<MatchHistoryPage> {
+  static const _initialMatchCount = 5;
   String _filter = 'all';
+  bool _showAll = false;
+  final _scrollController = ScrollController();
   int _handledFocusRequestId = -1;
 
   @override
@@ -39,10 +46,29 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
   @override
   void didUpdateWidget(covariant MatchHistoryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      _showAll = false;
+      _filter = 'all';
+      _scrollToTop();
+    }
     if (oldWidget.focusRequestId != widget.focusRequestId ||
         oldWidget.focusMatchId != widget.focusMatchId) {
       _scheduleFocusedMatchOpen();
     }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+    });
   }
 
   void _scheduleFocusedMatchOpen() {
@@ -75,7 +101,9 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
   Future<void> _planMatch() async {
     if (!widget.controller.canManageMatches) return;
     final titleController = TextEditingController();
-    final venueController = TextEditingController();
+    final venueController = TextEditingController(text: defaultMatchVenue);
+    String weatherCondition = '';
+    int? temperatureC;
     final notesController = TextEditingController();
     DateTime scheduled = DateTime.now().add(const Duration(days: 1));
     TeamSize teamSize = TeamSize.seven;
@@ -148,15 +176,6 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: venueController,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Saha / Konum',
-              prefixIcon: Icon(Icons.location_on_outlined),
-            ),
-          ),
-          const SizedBox(height: 10),
           if (compact) ...[
             Row(
               children: [
@@ -221,6 +240,12 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
             ),
           ],
           const SizedBox(height: 10),
+          MatchVenueField(value: venueController.text, onChanged: (v) => setLocal(() => venueController.text = v)),
+          const SizedBox(height: 10),
+          MatchAtmosphereFields(condition: weatherCondition, temperature: temperatureC,
+            onCondition: (v) => setLocal(() => weatherCondition = v),
+            onTemperature: (v) => setLocal(() => temperatureC = v)),
+          const SizedBox(height: 10),
           TextField(
             controller: notesController,
             maxLines: 3,
@@ -248,6 +273,8 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
             title: title,
             venue: venueController.text.trim(),
             notes: notesController.text.trim(),
+            weatherCondition: weatherCondition,
+            temperatureC: temperatureC,
             durationMinutes: duration,
             teamSizeLabel: teamSize.label,
             formationId: '',
@@ -405,7 +432,7 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
   }
 
   Future<void> _openLiveMatch(MatchRecord match) async {
-    if (!widget.controller.canManageMatches) {
+    if (!widget.controller.canManageMatches && !match.isLive && !match.isLivePaused) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Canlı maçı yalnızca Organizatör/Admin yönetebilir.'),
@@ -464,22 +491,18 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
-        final selectedId = widget.controller.selectedPlayerId;
-        var matches = widget.controller.matches.where((match) {
+        final matches = widget.controller.matches.where((match) {
           if (_filter == 'upcoming') return !match.isCompleted;
           if (_filter == 'completed') return match.isCompleted;
           return true;
         }).toList();
-        matches.sort((a, b) {
-          if (selectedId != null) {
-            final aMine = a.containsPlayer(selectedId) || a.attendanceByPlayerId.containsKey(selectedId);
-            final bMine = b.containsPlayer(selectedId) || b.attendanceByPlayerId.containsKey(selectedId);
-            if (aMine != bMine) return aMine ? -1 : 1;
-          }
-          return b.playedAt.compareTo(a.playedAt);
-        });
+        matches.sort(MatchRecord.newestCreatedFirst);
+        final visibleMatches = _showAll
+            ? matches
+            : matches.take(_initialMatchCount).toList();
 
         return ResponsivePage(
+          controller: _scrollController,
           child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -492,10 +515,37 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
                       ButtonSegment(value: 'completed', label: Text('Tamamlanan')),
                     ],
                     selected: {_filter},
-                    onSelectionChanged: (value) => setState(() => _filter = value.first),
+                    onSelectionChanged: (value) => setState(() {
+                      _filter = value.first;
+                      _showAll = false;
+                    }),
                   ),
                   const SizedBox(height: 14),
-                  _buildMatches(matches),
+                  if (matches.isNotEmpty) ...[
+                    Text(
+                      '${visibleMatches.length} / ${matches.length} maç gösteriliyor',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  _buildMatches(visibleMatches),
+                  if (matches.length > _initialMatchCount) ...[
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('toggle-all-matches'),
+                        onPressed: () {
+                          setState(() => _showAll = !_showAll);
+                          if (!_showAll) _scrollToTop();
+                        },
+                        icon: Icon(_showAll ? Icons.expand_less : Icons.expand_more),
+                        label: Text(_showAll
+                            ? 'Son 5 maçı göster'
+                            : 'Tüm maçları göster (${matches.length})'),
+                      ),
+                    ),
+                  ],
                 ],
           ),
         );
@@ -601,24 +651,14 @@ class _MatchHistoryPageState extends State<MatchHistoryPage> {
         );
       }
       if (match.liveStatus == MatchLiveStatus.live) {
-        return const Chip(
+        return ActionChip(
           visualDensity: VisualDensity.compact,
-          avatar: Icon(Icons.circle, size: 10, color: Colors.red),
-          label: Text(
-            'CANLI',
-            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.red),
-          ),
+          avatar: const Icon(Icons.circle, size: 10, color: Colors.red),
+          label: const Text('CANLI'), onPressed: () => _openLiveMatch(match),
         );
       }
       if (match.liveStatus == MatchLiveStatus.paused) {
-        return const Chip(
-          visualDensity: VisualDensity.compact,
-          avatar: Icon(Icons.pause_circle_outline, size: 14),
-          label: Text(
-            'DURAKLATILDI',
-            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900),
-          ),
-        );
+        return ActionChip(visualDensity: VisualDensity.compact, avatar: const Icon(Icons.pause_circle_outline, size: 14), label: const Text('DURAKLATILDI'), onPressed: () => _openLiveMatch(match));
       }
       return Chip(
         visualDensity: VisualDensity.compact,

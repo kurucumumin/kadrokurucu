@@ -1,13 +1,20 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-community-id, x-region",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: { ...cors, "content-type": "application/json; charset=utf-8" },
   });
 
 Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -45,39 +52,8 @@ Deno.serve(async (req: Request) => {
     if (removeError) return json(500, { error: "video_delete_failed" });
   }
 
-  const { data: profile, error: profileError } = await admin
-    .from("app_users")
-    .select("player_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (profileError) return json(500, { error: "profile_lookup_failed" });
-
-  const playerId = profile?.player_id as number | null | undefined;
-  if (playerId != null) {
-    // Historical team results remain useful to the other participants, but all
-    // direct name references to the deleted account are anonymized first.
-    const anonymized = "Silinmiş Oyuncu";
-    const updates = [
-      admin.from("match_players").update({ player_name: anonymized }).eq("player_snapshot_id", playerId),
-      admin.from("match_events").update({ player_name: anonymized }).eq("player_snapshot_id", playerId),
-      admin.from("match_events").update({ assist_player_name: anonymized }).eq("assist_player_snapshot_id", playerId),
-      admin.from("match_events").update({ related_player_name: anonymized }).eq("related_player_snapshot_id", playerId),
-      admin.from("matches").update({ mvp_player_id: null, mvp_player_name: null }).eq("mvp_player_id", playerId),
-    ];
-    const results = await Promise.all(updates);
-    if (results.some((result) => result.error)) {
-      return json(500, { error: "anonymization_failed" });
-    }
-
-    const { error: playerDeleteError } = await admin
-      .from("players")
-      .delete()
-      .eq("id", playerId);
-    if (playerDeleteError) return json(500, { error: "player_delete_failed" });
-  }
-
-  // FKs with ON DELETE CASCADE remove app_users, notifications, MVP votes,
-  // reports and invites tied directly to the Auth user.
+  // Deploy after the v3.2.0 migration. The Auth deletion trigger handles all
+  // linked players and community succession atomically, including legacy rows.
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id, false);
   if (deleteError) return json(500, { error: "auth_delete_failed" });
 

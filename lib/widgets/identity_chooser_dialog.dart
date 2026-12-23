@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../models/player.dart';
 import '../models/user_role.dart';
 import '../services/app_controller.dart';
 import '../services/app_links.dart';
@@ -69,7 +68,6 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
   final _passwordFocus = FocusNode();
   final _confirmPasswordFocus = FocusNode();
 
-  int? _selectedPlayerId;
   bool _registerMode = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -80,7 +78,6 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
   @override
   void initState() {
     super.initState();
-    _selectedPlayerId = widget.controller.appUser?.playerId;
     _emailController.text = widget.controller.signedInEmail ?? '';
     _inviteController.text = Uri.base.queryParameters['invite']?.trim() ?? '';
   }
@@ -122,6 +119,12 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
     if (lower.contains('signup is disabled') ||
         lower.contains('signup_disabled')) {
       return 'Yeni kullanıcı kaydı Supabase tarafında kapalı. Authentication > Providers > Email ayarını kontrol et.';
+    }
+    if (lower.contains('invite_attempt_limit')) {
+      return 'Çok fazla davet denemesi. 15 dakika sonra tekrar dene.';
+    }
+    if (lower.contains('invite_invalid')) {
+      return 'Davet kodu geçersiz, süresi dolmuş veya kullanılmış. Organizatörüne danış.';
     }
     if (lower.contains('rate limit') || lower.contains('too many requests')) {
       return 'Çok fazla giriş denemesi yapıldı. Kısa bir süre bekleyip tekrar dene.';
@@ -172,12 +175,7 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
         password: _passwordController.text,
       );
       if (!mounted) return;
-      _selectedPlayerId = widget.controller.appUser?.playerId;
-      setState(() {
-        _message = widget.controller.appUser?.playerId == null
-            ? 'Giriş başarılı. Şimdi kendi oyuncu profilini bir kez bağla.'
-            : 'Giriş başarılı.';
-      });
+      Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _friendlyAuthError(error));
@@ -209,18 +207,13 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
 
       if (!signedIn) {
         setState(() {
-          _message = null;
-          _error = 'Kayıt tamamlandı ancak oturum başlatılmadı. '
-              'Mail bağımsız kayıt için Supabase Authentication > Providers > Email > Confirm email seçeneği kapalı olmalı. '
-              'Bu e-posta daha önce Magic Link testiyle oluşturulduysa Authentication > Users içindeki eski test hesabını silip yeniden kayıt ol.';
+          _registerMode = false;
+          _message = 'E-postana gelen doğrulama bağlantısını açıp giriş yap.';
         });
         return;
       }
 
-      _selectedPlayerId = widget.controller.appUser?.playerId;
-      setState(() {
-        _message = 'Hesabın oluşturuldu ve giriş yapıldı. Şimdi kendi oyuncu profilini bir kez bağla.';
-      });
+      Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _friendlyAuthError(error));
@@ -254,27 +247,6 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
     }
   }
 
-  Future<void> _claimPlayer() async {
-    final id = _selectedPlayerId;
-    if (id == null) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _busy = true;
-      _error = null;
-      _message = null;
-    });
-    try {
-      await widget.controller.claimPlayerProfile(id);
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = _friendlyAuthError(error));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _signOut() async {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _busy = true);
@@ -283,7 +255,6 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
       if (!mounted) return;
       _passwordController.clear();
       _confirmPasswordController.clear();
-      _selectedPlayerId = null;
       setState(() {
         _busy = false;
         _message = 'Çıkış yapıldı.';
@@ -312,19 +283,10 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final current = controller.appUser;
-    final claimablePlayers = controller.players
-        .where(
-          (player) =>
-              player.authUserId == null || player.authUserId == current?.userId,
-        )
-        .toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
     final body = _buildBody(
       context,
       controller: controller,
       current: current,
-      claimablePlayers: claimablePlayers,
       mobile: widget.mobileSheet,
     );
 
@@ -432,7 +394,6 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
     BuildContext context, {
     required AppController controller,
     required AppUser? current,
-    required List<Player> claimablePlayers,
     required bool mobile,
   }) {
     final scheme = Theme.of(context).colorScheme;
@@ -603,7 +564,7 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Misafir modunda oyuncuları, maçları ve istatistikleri görebilirsin; değişiklik yapamazsın.',
+              'Misafir olarak yalnızca örnek maç ve istatistikleri görebilirsin.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
@@ -653,14 +614,18 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Oyuncu havuzundan kendi profilini seç. Bunu yalnızca ilk girişte yapacaksın.',
+              'Bu topluluktaki oyuncu kaydını KADRO koduyla bağlayabilirsin. Topluluk daveti bu alanda kullanılmaz.',
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: scheme.primaryContainer.withOpacity(.28),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [scheme.primaryContainer, scheme.surface],
+                ),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: scheme.primary.withOpacity(.18)),
               ),
@@ -668,7 +633,7 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Davet kodun varsa',
+                    '01  •  Oyuncu olarak devam et',
                     style: TextStyle(fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: 8),
@@ -677,8 +642,8 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
                     enabled: !_busy,
                     textCapitalization: TextCapitalization.characters,
                     decoration: const InputDecoration(
-                      labelText: 'Davet kodu',
-                      hintText: 'KADRO-AB12CD',
+                      labelText: 'Oyuncu davet kodu',
+                      hintText: 'KADRO-…',
                       prefixIcon: Icon(Icons.vpn_key_outlined),
                     ),
                     onSubmitted: (_) {
@@ -706,36 +671,32 @@ class _IdentityChooserDialogState extends State<IdentityChooserDialog> {
               ],
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<int>(
-              value: _selectedPlayerId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Ben hangi oyuncuyum?',
-                prefixIcon: Icon(Icons.person_search_outlined),
-              ),
-              items: claimablePlayers
-                  .map(
-                    (player) => DropdownMenuItem<int>(
-                      value: player.id,
-                      child: Text(player.name),
-                    ),
-                  )
-                  .toList(),
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() => _selectedPlayerId = value),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 50,
-              child: FilledButton.icon(
-                onPressed:
-                    _busy || _selectedPlayerId == null ? null : _claimPlayer,
-                icon: const Icon(Icons.link),
-                label: const Text(
-                  'Profili hesabıma bağla',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [scheme.secondaryContainer, scheme.surface],
                 ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('02  •  İzleyici olarak devam et',
+                    style: TextStyle(fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Text('Maçları takip et, istatistikleri incele ve MVP oylamasına katıl. Daha sonra davet kodunu kullanabilirsin.',
+                    style: TextStyle(color: scheme.onSurface)),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.visibility_outlined),
+                    label: const Text('İzleyici olarak devam et'),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 8),

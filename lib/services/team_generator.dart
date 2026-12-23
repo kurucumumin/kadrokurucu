@@ -1,6 +1,10 @@
 import 'dart:math';
 
 import '../models/formation.dart';
+import '../models/match_record.dart';
+import '../models/match_live_status.dart';
+import '../models/team_size.dart';
+import '../models/attendance.dart';
 import '../models/player.dart';
 import '../models/position.dart';
 
@@ -95,6 +99,7 @@ class TeamGenerator {
     List<Player> availablePlayers, {
     required Formation formation,
     int variationSeed = 0,
+    Map<int, TeamSide> lockedTeams = const {},
     Map<int, double> balancingRatings = const {},
   }) {
     final requiredTotal = formation.teamSize.totalPlayers;
@@ -127,6 +132,14 @@ class TeamGenerator {
       );
     }
 
+    for (final role in TacticalRole.values) {
+      final capacity = formation.countForRole(role);
+      for (final side in TeamSide.values) {
+        if (playersByRole[role]!.where((p) => lockedTeams[p.id] == side).length > capacity) {
+          throw Exception('${tacticalRoleToText(role)} için sabitlenen oyuncu sayısı fazla.');
+        }
+      }
+    }
     final candidates = <_Candidate>[];
     final candidateCount = variationSeed == 0 ? 72 : 96;
     for (int candidateIndex = 0; candidateIndex < candidateCount; candidateIndex++) {
@@ -141,10 +154,13 @@ class TeamGenerator {
       };
 
       for (final role in TacticalRole.values) {
-        final shuffled = [...playersByRole[role]!]..shuffle(random);
-        final half = shuffled.length ~/ 2;
-        aByRole[role]!.addAll(shuffled.take(half));
-        bByRole[role]!.addAll(shuffled.skip(half));
+        final pool = playersByRole[role]!;
+        final fixedA = pool.where((p) => lockedTeams[p.id] == TeamSide.a);
+        final fixedB = pool.where((p) => lockedTeams[p.id] == TeamSide.b);
+        final shuffled = pool.where((p) => !lockedTeams.containsKey(p.id)).toList()..shuffle(random);
+        final remainingA = pool.length ~/ 2 - fixedA.length;
+        aByRole[role]!.addAll([...fixedA, ...shuffled.take(remainingA)]);
+        bByRole[role]!.addAll([...fixedB, ...shuffled.skip(remainingA)]);
       }
 
       candidates.add(
@@ -256,4 +272,29 @@ class _Candidate {
   final double score;
 
   const _Candidate(this.teamAByRole, this.teamBByRole, this.score);
+}
+
+// Replace only a no-show in an unplayed fixture; preserve all other slots.
+MatchRecord replacePlannedFootballPlayer(MatchRecord match, int outgoing, Player incoming,
+    {Map<int, double> balancingRatings = const {}}) {
+  if (match.isCompleted || match.liveStatus != MatchLiveStatus.notStarted ||
+      match.events.isNotEmpty || match.scoreA != 0 || match.scoreB != 0 ||
+      match.goalsByPlayerId.values.any((n) => n != 0)) {
+    throw StateError('Yalnızca başlamamış ve olaysız maçın kadrosu değiştirilebilir.');
+  }
+  if (!incoming.footballEnabled || match.containsPlayer(incoming.id) ||
+      match.allPlayers.where((p) => p.id == outgoing).length != 1) {
+    throw StateError('Gelen oyuncu futbol havuzunda ve kadro dışında olmalı.');
+  }
+  final a = match.teamASlots.map((k,p) => MapEntry(k, p.id == outgoing ? incoming : p));
+  final b = match.teamBSlots.map((k,p) => MapEntry(k, p.id == outgoing ? incoming : p));
+  final size = TeamSize.values.firstWhere((s) => s.label == match.teamSizeLabel);
+  final formation = formationById(match.formationId, fallback: size);
+  final balance = TeamResult(formation: formation, teamASlots: a, teamBSlots: b,
+      balancingRatings: balancingRatings).balancePercent;
+  final attendance = Map<int, AttendanceStatus>.from(match.attendanceByPlayerId)
+    ..[outgoing] = AttendanceStatus.notGoing
+    ..[incoming.id] = AttendanceStatus.going;
+  return match.copyWith(teamASlots: a, teamBSlots: b,
+      attendanceByPlayerId: attendance, balancePercent: balance);
 }

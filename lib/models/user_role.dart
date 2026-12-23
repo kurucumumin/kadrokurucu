@@ -31,12 +31,16 @@ class AppUser {
   final String email;
   final UserRole role;
   final int? playerId;
+  final bool isOwner;
+  final String? displayName;
 
   const AppUser({
     required this.userId,
     required this.email,
     required this.role,
     this.playerId,
+    this.isOwner = false,
+    this.displayName,
   });
 
   AppUser copyWith({
@@ -51,6 +55,8 @@ class AppUser {
       email: email ?? this.email,
       role: role ?? this.role,
       playerId: clearPlayer ? null : (playerId ?? this.playerId),
+      isOwner: isOwner,
+      displayName: displayName,
     );
   }
 }

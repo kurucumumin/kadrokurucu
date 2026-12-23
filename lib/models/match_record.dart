@@ -6,9 +6,12 @@ import 'player.dart';
 class MatchRecord {
   final String id;
   final DateTime playedAt;
+  final DateTime? createdAt;
   final String title;
   final String venue;
   final String notes;
+  final String weatherCondition;
+  final int? temperatureC;
   final int durationMinutes;
   final String teamSizeLabel;
   final String formationId;
@@ -29,13 +32,21 @@ class MatchRecord {
   final int liveElapsedSeconds;
   final int? mvpPlayerId;
   final String? mvpPlayerName;
+  final DateTime? mvpVotingEndsAt;
+  final int mvpVoteCount;
+  final bool mvpFinalized;
+  bool get mvpResultPending => isCompleted && mvpVotingEndsAt != null && !mvpVotingOpen && !mvpFinalized;
+  bool get mvpVotingOpen => isCompleted && mvpVotingEndsAt != null && DateTime.now().isBefore(mvpVotingEndsAt!);
 
   const MatchRecord({
     required this.id,
     required this.playedAt,
+    this.createdAt,
     required this.title,
     this.venue = '',
     this.notes = '',
+    this.weatherCondition = '',
+    this.temperatureC,
     this.durationMinutes = 60,
     required this.teamSizeLabel,
     required this.formationId,
@@ -56,7 +67,27 @@ class MatchRecord {
     this.liveElapsedSeconds = 0,
     this.mvpPlayerId,
     this.mvpPlayerName,
+    this.mvpVotingEndsAt,
+    this.mvpVoteCount = 0,
+    this.mvpFinalized = false,
   });
+
+  // Old local caches may not contain createdAt. App-generated match IDs
+  // are microsecond timestamps; non-timestamp legacy IDs use playedAt.
+  DateTime get listCreatedAt {
+    if (createdAt != null) return createdAt!;
+    final micros = int.tryParse(id);
+    if (micros != null && micros >= 946684800000000 && micros < 4102444800000000) {
+      return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+    }
+    return playedAt;
+  }
+
+  static int newestCreatedFirst(MatchRecord a, MatchRecord b) {
+    final byCreated = b.listCreatedAt.compareTo(a.listCreatedAt);
+    if (byCreated != 0) return byCreated;
+    return b.id.compareTo(a.id);
+  }
 
   List<Player> get teamA => teamASlots.values.toList();
   List<Player> get teamB => teamBSlots.values.toList();
@@ -124,9 +155,13 @@ class MatchRecord {
 
   MatchRecord copyWith({
     DateTime? playedAt,
+    DateTime? createdAt,
     String? title,
     String? venue,
     String? notes,
+    String? weatherCondition,
+    int? temperatureC,
+    bool clearTemperature = false,
     int? durationMinutes,
     String? teamSizeLabel,
     String? formationId,
@@ -153,9 +188,12 @@ class MatchRecord {
     return MatchRecord(
       id: id,
       playedAt: playedAt ?? this.playedAt,
+      createdAt: createdAt ?? this.createdAt,
       title: title ?? this.title,
       venue: venue ?? this.venue,
       notes: notes ?? this.notes,
+      weatherCondition: weatherCondition ?? this.weatherCondition,
+      temperatureC: clearTemperature ? null : (temperatureC ?? this.temperatureC),
       durationMinutes: durationMinutes ?? this.durationMinutes,
       teamSizeLabel: teamSizeLabel ?? this.teamSizeLabel,
       formationId: formationId ?? this.formationId,
@@ -178,6 +216,9 @@ class MatchRecord {
           ? null
           : (liveStartedAt ?? this.liveStartedAt),
       liveElapsedSeconds: liveElapsedSeconds ?? this.liveElapsedSeconds,
+      mvpVotingEndsAt: mvpVotingEndsAt,
+      mvpVoteCount: mvpVoteCount,
+      mvpFinalized: mvpFinalized,
       mvpPlayerId: clearMvp ? null : (mvpPlayerId ?? this.mvpPlayerId),
       mvpPlayerName: clearMvp ? null : (mvpPlayerName ?? this.mvpPlayerName),
     );
@@ -186,9 +227,12 @@ class MatchRecord {
   Map<String, dynamic> toJson() => {
         'id': id,
         'playedAt': playedAt.toIso8601String(),
+        'createdAt': createdAt?.toIso8601String(),
         'title': title,
         'venue': venue,
         'notes': notes,
+        'weatherCondition': weatherCondition,
+        'temperatureC': temperatureC,
         'durationMinutes': durationMinutes,
         'teamSizeLabel': teamSizeLabel,
         'formationId': formationId,
@@ -215,6 +259,9 @@ class MatchRecord {
         'liveStatus': liveStatus.dbValue,
         'liveStartedAt': liveStartedAt?.toIso8601String(),
         'liveElapsedSeconds': liveElapsedSeconds,
+        'mvpVotingEndsAt': mvpVotingEndsAt?.toIso8601String(),
+        'mvpVoteCount': mvpVoteCount,
+        'mvpFinalized': mvpFinalized,
         'mvpPlayerId': mvpPlayerId,
         'mvpPlayerName': mvpPlayerName,
       };
@@ -308,9 +355,12 @@ class MatchRecord {
           DateTime.now().microsecondsSinceEpoch.toString(),
       playedAt: DateTime.tryParse(json['playedAt']?.toString() ?? '') ??
           DateTime.now(),
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       title: json['title']?.toString() ?? 'Halı Saha Maçı',
       venue: json['venue']?.toString() ?? '',
       notes: json['notes']?.toString() ?? '',
+      weatherCondition: json['weatherCondition']?.toString() ?? '',
+      temperatureC: (json['temperatureC'] as num?)?.toInt(),
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 60,
       teamSizeLabel: json['teamSizeLabel']?.toString() ?? '8v8',
       formationId: json['formationId']?.toString() ?? '',
@@ -340,6 +390,9 @@ class MatchRecord {
           DateTime.tryParse(json['liveStartedAt']?.toString() ?? ''),
       liveElapsedSeconds:
           (json['liveElapsedSeconds'] as num?)?.toInt() ?? 0,
+      mvpVotingEndsAt: DateTime.tryParse(json['mvpVotingEndsAt']?.toString() ?? ''),
+      mvpVoteCount: (json['mvpVoteCount'] as num?)?.toInt() ?? 0,
+      mvpFinalized: json['mvpFinalized'] == true,
       mvpPlayerId: (json['mvpPlayerId'] as num?)?.toInt(),
       mvpPlayerName: json['mvpPlayerName']?.toString(),
     );

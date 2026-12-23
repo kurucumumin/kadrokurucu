@@ -1,0 +1,12 @@
+KadroKurucu v2.20.1+27 — Security Hardening, paket 1
+Kaynak: v2.20.0+26 ve önceki deltalar. Yalnız değişen dosyalar.
+Kurulum: Önce yedek/test ortamı, flutter pub get / flutter analyze / flutter test / build. Ardından bakım penceresinde SQL Editor'da supabase/checks/apply_v2201_security.sql çalıştır, check_v2201_security.sql ile doğrula ve yeni build/web'i tamamıyla yayınla. Eski istemciler artık davet kullanamaz; mobil istemcileri de güncelle. Eski kodlar geçerlilik süresi içinde yeni istemcide kullanılabilir. SQL dosyası bağımsız SQL Editor betiğidir, migration CLI kurulumu yok.
+CANLI TEST (tercihen test hesapları, test maçları):
+1. Bağlı olmayan hesap: eskiden oyuncu listesinden seçim; şimdi iki renk geçişli kart, davet ve izleyici. Açık/koyu tema ve telefon genişliği kontrol.
+2. İzleyici: davet olmadan devam, oturum korunur, MVP oyu verilebilir, kadro/skor yönetimi yok. Hesap ayarından davet ekranına dönüş.
+3. Organizatör: yeni davet KADRO- + 32 hex karakter; kopyalama/link, geçerlilik, tek kullanım. Eski geçerli davetler yeni arayüzden kullanılabilir.
+4. Ayrı bağlı olmayan test hesabı: 5 yanlış deneme; 6. deneme sınırlanır. 15 dakika sonra yeniden denenebilir. Başarılı eşleştirme sayacı temizler. Hesap bazlıdır, IP bazlı değildir.
+5. Normal oyuncu: planlanan maç katılımı değişebilir; canlı/duraklatılmış/tamamlanmış maçta değişemez. Organizatör detaydan katılımı düzeltebilir.
+6. Önceden bağlı hesapla giriş, eski maç/oyuncu/istatistikler, MVP ve bildirimler değişmemeli.
+7. SQL kontrolü: false,false,false,true,false; üç restrictive politika.
+Sınırlar: Flutter/Dart/Postgres/Supabase CLI bu ortamda yok; derleme, SQL yürütme ve canlı test yapılmadı. Eş zamanlı skor versiyon kontrolü, MVP sonuç bütünlüğü, çoklu spor sonraki paketlerde. SQL canlıya uygulanmadan yeni istemci davet kullanamaz; eski istemci SQL sonrası davet kullanamaz. Bildirim yetkileri önceki kullanıcı kontrolünde doğrulandı, burada tekrar değiştirilmedi.

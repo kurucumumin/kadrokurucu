@@ -243,17 +243,26 @@ class _MatchResultDialogState extends State<MatchResultDialog> {
 
   Future<void> _editEvent(int index) async {
     final existing = _events[index];
-    final players = existing.team == 'A' ? widget.match.teamA : widget.match.teamB;
-    final player = players.where((item) => item.id == existing.playerId).firstOrNull;
+    final selected = await showDialog<int>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('Olayın oyuncusunu seç'),
+      children: widget.match.allPlayers.map((p) => SimpleDialogOption(onPressed: () => Navigator.pop(context, p.id), child: Text('${p.name} • ${widget.match.teamForPlayer(p.id)}${p.id == existing.playerId ? " (mevcut)" : ""}'))).toList(),
+    ));
+    if (selected == null || !mounted) return;
+    final player = widget.match.allPlayers.where((p) => p.id == selected).firstOrNull;
     if (player == null) return;
-    final event = await _eventEditor(
-      player: player,
-      team: existing.team,
-      type: existing.type,
-      initial: existing,
-    );
+    final team = widget.match.teamForPlayer(player.id)!;
+    final assistInvalid = existing.assistPlayerId != null && (existing.assistPlayerId == selected || widget.match.teamForPlayer(existing.assistPlayerId!) != team);
+    final relatedInvalid = existing.relatedPlayerId != null && (existing.relatedPlayerId == selected || (existing.type == MatchEventType.substitution ? widget.match.teamForPlayer(existing.relatedPlayerId!) != team : widget.match.teamForPlayer(existing.relatedPlayerId!) == team));
+    final event = await _eventEditor(player: player, team: team, type: existing.type,
+      initial: existing.copyWith(clearAssist: assistInvalid, clearRelatedPlayer: relatedInvalid));
     if (event == null || !mounted) return;
-    setState(() => _events[index] = event);
+    setState(() {
+      if (existing.scoringTeam != event.scoringTeam && existing.scoringTeam != null && event.scoringTeam != null) {
+        if (existing.scoringTeam == 'A') { if (_scoreA > 0) _scoreA--; _scoreB++; }
+        else { if (_scoreB > 0) _scoreB--; _scoreA++; }
+      }
+      _events[index] = event;
+    });
   }
 
   Future<void> _save() async {

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/attendance.dart';
+import 'team_generator.dart';
 import '../models/app_notification.dart';
 import '../models/blocked_user.dart';
 import '../models/match_event.dart';
@@ -23,6 +24,7 @@ class AppController extends ChangeNotifier {
   });
 
   List<Player> players = [];
+  List<Player> get footballPlayers => players.where((p) => p.footballEnabled).toList();
   List<MatchRecord> matches = [];
   bool darkMode = false;
 
@@ -106,46 +108,16 @@ class AppController extends ChangeNotifier {
 
     initialCloudSyncInProgress = true;
     final localPlayers = List<Player>.from(players);
-    final localMatches = List<MatchRecord>.from(matches);
 
     try {
-      final playersFuture = repository.fetchPlayers();
-      final matchesFuture = repository.fetchMatches();
-      final appUserFuture = repository.fetchCurrentAppUser();
-      final mvpVotesFuture = repository.hasAuthenticatedUser
-          ? repository.fetchMyMvpVotes()
-          : Future<Map<String, int>>.value(const {});
-      final notificationsFuture = repository.hasAuthenticatedUser
-          ? repository.fetchNotifications()
-          : Future<List<AppNotification>>.value(const []);
+      final (remotePlayers,remoteMatches,remoteAppUser,remoteMvpVotes,remoteNotifications) =
+          await (repository.fetchPlayers(), repository.fetchMatches(),
+            repository.fetchCurrentAppUser(), repository.fetchMyMvpVotes(),
+            repository.fetchNotifications()).wait;
+      if (remoteAppUser == null) throw StateError('Üyelik doğrulanamadı.');
 
-      var remotePlayers = await playersFuture;
-      var remoteMatches = await matchesFuture;
-      final remoteAppUser = await appUserFuture;
-      final remoteMvpVotes = await mvpVotesFuture;
-      final remoteNotifications = await notificationsFuture;
-
-      // Migrate old local data only for an authenticated account and only when
-      // the shared cloud database is empty. This is normally a one-time path.
-      if (remotePlayers.isEmpty &&
-          remoteMatches.isEmpty &&
-          (localPlayers.isNotEmpty || localMatches.isNotEmpty) &&
-          repository.hasAuthenticatedUser) {
-        try {
-          await repository.migrateLocalData(
-            players: localPlayers,
-            matches: localMatches,
-          );
-          final playersReload = repository.fetchPlayers();
-          final matchesReload = repository.fetchMatches();
-          remotePlayers = await playersReload;
-          remoteMatches = await matchesReload;
-        } catch (_) {
-          // Secure RLS may intentionally prevent ordinary players from
-          // bootstrapping shared data. Keep the fetched cloud state.
-        }
-      }
-
+      // Never infer permission to restore local data from an empty RLS result.
+      // Cloud restoration must be a separate, explicit administrative action.
       players = _mergeAvailability(remotePlayers, localPlayers);
       matches = remoteMatches
         ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
@@ -153,7 +125,7 @@ class AppController extends ChangeNotifier {
       myMvpVotes = remoteMvpVotes;
       notifications = remoteNotifications;
       selectedPlayerId = appUser?.playerId;
-      identityChosenThisSession = appUser != null;
+      identityChosenThisSession = true;
       remoteConnected = true;
       syncError = null;
 
@@ -187,21 +159,11 @@ class AppController extends ChangeNotifier {
 
     final localPlayers = players;
     try {
-      final playersFuture = repository.fetchPlayers();
-      final matchesFuture = repository.fetchMatches();
-      final appUserFuture = repository.fetchCurrentAppUser();
-      final mvpVotesFuture = repository.hasAuthenticatedUser
-          ? repository.fetchMyMvpVotes()
-          : Future<Map<String, int>>.value(const {});
-      final notificationsFuture = repository.hasAuthenticatedUser
-          ? repository.fetchNotifications()
-          : Future<List<AppNotification>>.value(const []);
-
-      final remotePlayers = await playersFuture;
-      final remoteMatches = await matchesFuture;
-      final remoteAppUser = await appUserFuture;
-      final remoteMvpVotes = await mvpVotesFuture;
-      final remoteNotifications = await notificationsFuture;
+      final (remotePlayers,remoteMatches,remoteAppUser,remoteMvpVotes,remoteNotifications) =
+          await (repository.fetchPlayers(), repository.fetchMatches(),
+            repository.fetchCurrentAppUser(), repository.fetchMyMvpVotes(),
+            repository.fetchNotifications()).wait;
+      if (remoteAppUser == null) throw StateError('Üyelik doğrulanamadı.');
 
       players = _mergeAvailability(remotePlayers, localPlayers);
       matches = remoteMatches
@@ -241,7 +203,7 @@ class AppController extends ChangeNotifier {
     return remotePlayers
         .map(
           (player) => player.copyWith(
-            isAvailableThisWeek: availabilityById[player.id] ?? false,
+            isAvailableThisWeek: player.footballEnabled && (availabilityById[player.id] ?? false),
           ),
         )
         .toList();
@@ -290,7 +252,7 @@ class AppController extends ChangeNotifier {
     // enabled, the account can be created but there is no session yet.
     if (response.session == null) return false;
 
-    await _syncAuthenticatedIdentity();
+    if (repository.communityId != null) await _syncAuthenticatedIdentity();
     return true;
   }
 
@@ -307,7 +269,7 @@ class AppController extends ChangeNotifier {
       email: email,
       password: password,
     );
-    await _syncAuthenticatedIdentity();
+    if (repository.communityId != null) await _syncAuthenticatedIdentity();
   }
 
   Future<void> _syncAuthenticatedIdentity() async {
@@ -340,22 +302,6 @@ class AppController extends ChangeNotifier {
 
     await refreshFromRemote();
   }
-
-  Future<void> claimPlayerProfile(int playerId) async {
-    final repository = remoteRepository;
-    if (repository == null || !repository.hasAuthenticatedUser) {
-      throw StateError('Önce giriş yapmalısın.');
-    }
-    appUser = await repository.claimPlayerProfile(playerId);
-    selectedPlayerId = appUser?.playerId;
-    preferredPlayerId = selectedPlayerId;
-    identityChosenThisSession = true;
-    if (selectedPlayerId != null) {
-      await storage.saveLastSelectedPlayerId(selectedPlayerId!);
-    }
-    await refreshFromRemote();
-  }
-
 
   Future<void> deleteMyAccount() async {
     final repository = remoteRepository;
@@ -450,7 +396,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool hasPlayerNamed(String name, {int? exceptId}) => players.any(
+  bool hasPlayerNamed(String name, {int? exceptId}) => footballPlayers.any(
         (player) =>
             player.id != exceptId &&
             player.name.trim().toLowerCase() == name.trim().toLowerCase(),
@@ -477,8 +423,13 @@ class AppController extends ChangeNotifier {
         player = saved.copyWith(isAvailableThisWeek: available);
         remoteConnected = true;
       } else {
+        Player? existing;
+        for (final p in players) {
+          if (!p.footballEnabled && p.name.trim().toLowerCase() == name.trim().toLowerCase()) { existing = p; break; }
+        }
         player = Player(
-          id: _nextPlayerId++,
+          id: existing?.id ?? _nextPlayerId++,
+          authUserId: existing?.authUserId,
           name: name.trim(),
           position: position,
           rating: rating,
@@ -486,7 +437,7 @@ class AppController extends ChangeNotifier {
         );
       }
 
-      players = [...players, player];
+      players = [...players.where((p) => p.id != player.id), player];
       players.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       await storage.savePlayers(players);
       syncError = null;
@@ -536,12 +487,7 @@ class AppController extends ChangeNotifier {
         remoteConnected = true;
       }
 
-      players = players.where((player) => player.id != id).toList();
-      if (selectedPlayerId == id) selectedPlayerId = null;
-      if (preferredPlayerId == id) {
-        preferredPlayerId = null;
-        await storage.clearLastSelectedPlayerId();
-      }
+      players = players.map((p) => p.id == id ? p.copyWith(footballEnabled: false, isAvailableThisWeek: false) : p).toList();
       await storage.savePlayers(players);
       syncError = null;
       notifyListeners();
@@ -574,7 +520,7 @@ class AppController extends ChangeNotifier {
   Future<void> trimAvailability(int maxSelected) async {
     int kept = 0;
     players = players.map((player) {
-      if (!player.isAvailableThisWeek) return player;
+      if (!player.footballEnabled || !player.isAvailableThisWeek) return player;
       kept++;
       return kept <= maxSelected
           ? player
@@ -584,7 +530,14 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _closed = false;
+  void closeCommunity() {
+    _closed = true;
+    remoteRepository?.unsubscribeNotifications();
+  }
+
   Future<void> _restartNotificationSubscription() async {
+    if (_closed) return;
     final repository = remoteRepository;
     if (repository == null) return;
     await repository.subscribeNotifications((notification) {
@@ -660,7 +613,9 @@ class AppController extends ChangeNotifier {
         remoteConnected = true;
       }
       matches = matches
-          .map((item) => item.id == match.id ? match : item)
+          .map((item) => item.id == match.id
+              ? match.copyWith(createdAt: item.createdAt, attendanceByPlayerId: item.attendanceByPlayerId)
+              : item)
           .toList()
         ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
       await storage.saveMatches(matches);
@@ -672,6 +627,40 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> replacePlannedPlayer(String matchId, int outgoing, int incoming) async {
+    if (!canManageMatches) throw StateError('Organizatör yetkisi gerekli.');
+    final match = matches.firstWhere((m) => m.id == matchId);
+    final player = footballPlayers.firstWhere((p) => p.id == incoming);
+    final updated = replacePlannedFootballPlayer(match, outgoing, player,
+        balancingRatings: {for (final p in [...match.allPlayers, player]) p.id: players.any((current) => current.id == p.id) ? effectiveRatingForPlayer(p.id) : p.rating});
+    final repository = remoteRepository;
+    if (repository != null) {
+      await repository.replacePlannedPlayer(match, outgoing, incoming, updated.balancePercent);
+      _mergeRefreshedMatch(matchId, await repository.fetchMatches(matchId: matchId));
+    } else {
+      matches = matches.map((m) => m.id == matchId ? updated : m).toList();
+    }
+    await storage.saveMatches(matches);
+    notifyListeners();
+  }
+
+  Future<void> swapCompletedPlayers(String matchId, int first, int second) async {
+    final repository = remoteRepository;
+    if (!canManageMatches || repository == null) throw StateError('Bulut bağlantısı ve organizatör yetkisi gerekli.');
+    await repository.swapCompletedPlayers(matchId, first, second);
+    await refreshFromRemote();
+  }
+
+  void _mergeRefreshedMatch(String matchId, List<MatchRecord> refreshed) {
+    if (refreshed.length != 1 || refreshed.single.id != matchId) {
+      throw StateError('Güncellenen maç sunucudan doğrulanamadı. Yenilemeyi deneyin.');
+    }
+    matches = [
+      ...matches.where((item) => item.id != matchId),
+      refreshed.single,
+    ]..sort((a, b) => b.playedAt.compareTo(a.playedAt));
+  }
+
   Future<void> updateMatchResult(MatchRecord match) async {
     if (cloudEnabled && !canManageMatches) {
       throw StateError('Maç sonucu girmek için organizatör yetkisi gerekli.');
@@ -680,7 +669,13 @@ class AppController extends ChangeNotifier {
       final repository = remoteRepository;
       if (repository != null) {
         await repository.updateMatchResult(match);
+        final refreshed = await repository.fetchMatches(matchId: match.id);
+        _mergeRefreshedMatch(match.id, refreshed);
+        await storage.saveMatches(matches);
         remoteConnected = true;
+        syncError = null;
+        notifyListeners();
+        return;
       }
       matches = matches
           .map((item) => item.id == match.id ? match : item)
@@ -711,6 +706,10 @@ class AppController extends ChangeNotifier {
       final repository = remoteRepository;
       if (repository != null) {
         updated = await repository.setLiveMatchState(match, action);
+        if (action == LiveMatchAction.finish) {
+          final refreshed = await repository.fetchMatches(matchId: match.id);
+          updated = refreshed.firstWhere((m) => m.id == match.id, orElse: () => updated);
+        }
         remoteConnected = true;
       } else {
         final now = DateTime.now();
@@ -784,11 +783,18 @@ class AppController extends ChangeNotifier {
 
   Future<void> setAttendance(
     MatchRecord match,
-    AttendanceStatus status, {
+    AttendanceStatus? status, {
     int? playerId,
   }) async {
+    match = matches.firstWhere((m) => m.id == match.id);
+    if (!canManageMatches && (match.isCompleted || match.isLive || match.isLivePaused)) {
+      throw StateError('Başlamış veya tamamlanmış maçın katılımı değiştirilemez.');
+    }
     final id = playerId ?? selectedPlayerId;
     if (id == null) throw StateError('Katılım için bir oyuncu profili gerekli.');
+    if (!footballPlayers.any((p) => p.id == id) && !(canManageMatches && match.containsPlayer(id))) {
+      throw StateError('Futbol oyuncu havuzuna kayıtlı olman gerekiyor.');
+    }
     if (playerId != null && playerId != selectedPlayerId && !canManageMatches) {
       throw StateError('Başka bir oyuncunun katılımını yalnızca organizatör değiştirebilir.');
     }
@@ -796,12 +802,14 @@ class AppController extends ChangeNotifier {
     if (repository != null) {
       await repository.setAttendance(matchId: match.id, playerId: id, status: status);
     }
-    final updated = match.copyWith(
-      attendanceByPlayerId: {
-        ...match.attendanceByPlayerId,
-        id: status,
-      },
-    );
+    final latest = matches.firstWhere((m) => m.id == match.id);
+    final attendance = Map<int, AttendanceStatus>.from(latest.attendanceByPlayerId);
+    if (status == null) {
+      attendance.remove(id);
+    } else {
+      attendance[id] = status;
+    }
+    final updated = latest.copyWith(attendanceByPlayerId: attendance);
     matches = matches.map((item) => item.id == match.id ? updated : item).toList();
     await storage.saveMatches(matches);
     notifyListeners();
@@ -840,18 +848,17 @@ class AppController extends ChangeNotifier {
   }
 
   bool canVoteForMvp(MatchRecord match) {
-    final playerId = selectedPlayerId;
-    return isAuthenticated &&
-        playerId != null &&
-        match.isCompleted &&
-        match.containsPlayer(playerId);
+    return remoteRepository?.hasAuthenticatedUser == true && match.mvpVotingOpen;
   }
 
   int? myMvpVoteForMatch(String matchId) => myMvpVotes[matchId];
 
   Future<void> castMvpVote(MatchRecord match, int playerId) async {
     if (!canVoteForMvp(match)) {
-      throw StateError('MVP oyu vermek için bu maçta oynamış bir oyuncu hesabı gerekir.');
+      throw StateError('MVP oylaması açık olmalı ve giriş yapmalısın.');
+    }
+    if (playerId == appUser?.playerId) {
+      throw StateError('Kendine MVP oyu veremezsin.');
     }
     if (!match.containsPlayer(playerId)) {
       throw StateError('MVP yalnızca maçta oynayan bir oyuncuya verilebilir.');
@@ -864,9 +871,8 @@ class AppController extends ChangeNotifier {
     try {
       await repository.castMvpVote(matchId: match.id, playerId: playerId);
       myMvpVotes = {...myMvpVotes, match.id: playerId};
-      final refreshedMatches = await repository.fetchMatches();
-      matches = refreshedMatches
-        ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
+      final refreshedMatches = await repository.fetchMatches(matchId: match.id);
+      _mergeRefreshedMatch(match.id, refreshedMatches);
       await storage.saveMatches(matches);
       remoteConnected = true;
       syncError = null;
@@ -1096,7 +1102,7 @@ class AppController extends ChangeNotifier {
 
   List<PlayerStatistics> statistics() {
     final result = <PlayerStatistics>[];
-    for (final player in players) {
+    for (final player in footballPlayers) {
       int played = 0;
       int wins = 0;
       int draws = 0;

@@ -6,8 +6,9 @@ import '../services/app_links.dart';
 
 Future<bool> ensureUgcTermsAccepted(
   BuildContext context,
-  AppController controller,
-) async {
+  AppController controller, {
+  bool profilePhoto = false,
+}) async {
   if (controller.ugcTermsAccepted) return true;
 
   var accepted = false;
@@ -16,15 +17,13 @@ Future<bool> ensureUgcTermsAccepted(
     barrierDismissible: false,
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setLocal) => AlertDialog(
-        title: const Text('Gol videosu yükleme kuralları'),
+        title: Text(profilePhoto ? 'Profil fotoğrafı yükleme kuralları' : 'Gol videosu yükleme kuralları'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Yalnızca paylaşmaya hakkın olan, maça ait ve diğer kişilerin gizliliğini ihlal etmeyen videoları yükle. Uygunsuz içerikler bildirilebilir ve kaldırılabilir.',
-              ),
+              Text(profilePhoto ? 'Yalnızca paylaşmaya hakkın olan ve diğer kişilerin gizliliğini ihlal etmeyen fotoğrafları yükle. Profil fotoğrafını istediğin zaman kaldırabilirsin.' : 'Yalnızca paylaşmaya hakkın olan, maça ait ve diğer kişilerin gizliliğini ihlal etmeyen videoları yükle. Uygunsuz içerikler bildirilebilir ve kaldırılabilir.'),
               const SizedBox(height: 12),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,

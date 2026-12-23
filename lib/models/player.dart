@@ -2,6 +2,7 @@ import 'position.dart';
 
 class Player {
   final int id;
+  final bool footballEnabled;
   final String name;
   final Position position;
   final double rating;
@@ -10,6 +11,7 @@ class Player {
 
   const Player({
     required this.id,
+    this.footballEnabled = true,
     required this.name,
     required this.position,
     required this.rating,
@@ -19,6 +21,7 @@ class Player {
 
   Player copyWith({
     int? id,
+    bool? footballEnabled,
     String? name,
     Position? position,
     double? rating,
@@ -28,6 +31,7 @@ class Player {
   }) {
     return Player(
       id: id ?? this.id,
+      footballEnabled: footballEnabled ?? this.footballEnabled,
       name: name ?? this.name,
       position: position ?? this.position,
       rating: rating ?? this.rating,
@@ -38,6 +42,7 @@ class Player {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'footballEnabled': footballEnabled,
         'name': name,
         'position': position.name,
         'rating': rating,
@@ -53,6 +58,7 @@ class Player {
     );
 
     return Player(
+      footballEnabled: json['footballEnabled'] as bool? ?? true,
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
       position: position,

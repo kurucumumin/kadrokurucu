@@ -1,0 +1,10 @@
+KadroKurucu 2.17.0+23 — User Experience & Design
+Referans: v2.16.0+22 (v2.15, tasarım ve uyarı paketleri dahil).
+Yeni: ana sayfa, rol bazlı eylemler, yaklaşan maç, katılım, açık MVP, kişisel özet, son maç, yükleme/boş/hata durumları.
+Navigasyon: mevcut dört ekran korunur; ana sayfa varsayılan. Bildirim ve maç bağlantıları yeni indeksle uyumlu.
+MVP: süre bittiğinde kart güncellenir; sunucu mvp_finalized alanı ile bekleme durumu gösterilir; açık detayda en fazla 65 saniyede bir otomatik yenileme.
+Yeni SQL yok. v2.15 MVP ve v2.16 bildirim migration'ları önceden uygulanmış olmalı.
+Test: flutter pub get, flutter analyze, flutter test. Yeni test dosyası dahil. Flutter/Dart SDK bu ortamda yok; testler yürütülmedi. Canlı DB güvenlik testi yapılmadı.
+Web: flutter build web --release --dart-define-from-file=supabase.dev.json
+Android: flutter build appbundle --release --dart-define-from-file=supabase.dev.json
+Mevcut Supabase ayar dosyasını koruyun. Yalnızca public/publishable anahtar kullanın.

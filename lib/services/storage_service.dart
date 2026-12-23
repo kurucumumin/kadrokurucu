@@ -14,10 +14,13 @@ class StorageService {
 
   final SharedPreferences preferences;
 
-  StorageService(this.preferences);
+  final String? scope;
+  StorageService(this.preferences, {this.scope});
+
+  String _key(String key) => scope == null ? key : '$key:$scope';
 
   List<Player> loadPlayers() {
-    final raw = preferences.getString(_playersKey);
+    final raw = preferences.getString(_key(_playersKey));
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw) as List<dynamic>;
@@ -30,12 +33,12 @@ class StorageService {
   }
 
   Future<void> savePlayers(List<Player> players) => preferences.setString(
-        _playersKey,
+        _key(_playersKey),
         jsonEncode(players.map((player) => player.toJson()).toList()),
       );
 
   List<MatchRecord> loadMatches() {
-    final raw = preferences.getString(_matchesKey);
+    final raw = preferences.getString(_key(_matchesKey));
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw) as List<dynamic>;
@@ -48,7 +51,7 @@ class StorageService {
   }
 
   Future<void> saveMatches(List<MatchRecord> matches) => preferences.setString(
-        _matchesKey,
+        _key(_matchesKey),
         jsonEncode(matches.map((match) => match.toJson()).toList()),
       );
 
@@ -57,20 +60,20 @@ class StorageService {
   Future<void> saveDarkMode(bool enabled) =>
       preferences.setBool(_darkModeKey, enabled);
 
-  int? loadLastSelectedPlayerId() => preferences.getInt(_lastSelectedPlayerKey);
+  int? loadLastSelectedPlayerId() => preferences.getInt(_key(_lastSelectedPlayerKey));
 
   Future<void> saveLastSelectedPlayerId(int playerId) =>
-      preferences.setInt(_lastSelectedPlayerKey, playerId);
+      preferences.setInt(_key(_lastSelectedPlayerKey), playerId);
 
   Future<void> clearLastSelectedPlayerId() =>
-      preferences.remove(_lastSelectedPlayerKey);
+      preferences.remove(_key(_lastSelectedPlayerKey));
 
-  bool loadUgcTermsAccepted() => preferences.getBool(_ugcTermsAcceptedKey) ?? false;
+  bool loadUgcTermsAccepted() => preferences.getBool(_key(_ugcTermsAcceptedKey)) ?? false;
 
   Future<void> saveUgcTermsAccepted(bool accepted) =>
-      preferences.setBool(_ugcTermsAcceptedKey, accepted);
+      preferences.setBool(_key(_ugcTermsAcceptedKey), accepted);
 
   Future<void> clearPrivateSessionState() async {
-    await preferences.remove(_lastSelectedPlayerKey);
+    await preferences.remove(_key(_lastSelectedPlayerKey));
   }
 }

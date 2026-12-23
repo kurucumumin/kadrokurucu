@@ -1,18 +1,25 @@
+import '../models/match_atmosphere.dart';
+import 'match_prediction_card.dart';
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../models/attendance.dart';
 import '../models/match_event.dart';
+import '../models/match_live_status.dart';
 import '../models/match_record.dart';
 import '../models/player.dart';
 import '../models/position.dart';
 import '../services/app_controller.dart';
 import '../services/video_probe.dart';
 import 'goal_video_dialog.dart';
+import 'football_mvp_admin_dialog.dart';
 import 'legal_consent.dart';
 import 'match_timeline.dart';
+import 'social_card_dialog.dart';
 
-class MatchDetailDialog extends StatelessWidget {
+class MatchDetailDialog extends StatefulWidget {
   final AppController controller;
   final String matchId;
   final Future<void> Function(MatchRecord match) onEditResult;
@@ -23,6 +30,56 @@ class MatchDetailDialog extends StatelessWidget {
     required this.matchId,
     required this.onEditResult,
   });
+
+  @override
+  State<MatchDetailDialog> createState() => _MatchDetailDialogState();
+}
+
+class _MatchDetailDialogState extends State<MatchDetailDialog> {
+  AppController get controller => widget.controller;
+  String get matchId => widget.matchId;
+  Future<void> Function(MatchRecord match) get onEditResult => widget.onEditResult;
+  Timer? _timer;
+  DateTime? _lastRefresh;
+  bool _refreshing = false;
+  bool? _previousOpen;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousOpen = _findMatch()?.mvpVotingOpen;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final match = _findMatch();
+      if (!mounted || match == null) return;
+      final open = match.mvpVotingOpen;
+      if (_previousOpen != open) {
+        setState(() => _previousOpen = open);
+      }
+      if (match.mvpResultPending && controller.cloudEnabled &&
+          !_refreshing && (_lastRefresh == null || DateTime.now().difference(_lastRefresh!) >= const Duration(seconds: 65))) {
+        unawaited(_refreshVoting(silent: true));
+      }
+    });
+  }
+
+  Future<void> _refreshVoting({bool silent = false}) async {
+    if (_refreshing || !controller.cloudEnabled) return;
+    setState(() => _refreshing = true);
+    _lastRefresh = DateTime.now();
+    try {
+      await controller.refreshFromRemote();
+    } catch (_) {
+      if (mounted && !silent) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Oylama güncellenemedi. Tekrar dene.')));
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   MatchRecord? _findMatch() {
     for (final match in controller.matches) {
@@ -230,9 +287,11 @@ final duration = await probeVideoDuration(file.xFile.path);
                     if (match.venue.isNotEmpty)
                       _metaChip(
                         context,
-                        Icons.location_on_outlined,
+                        Icons.stadium_outlined,
                         match.venue,
                       ),
+                    if (atmosphereLabel(match.weatherCondition, match.temperatureC).isNotEmpty)
+                      _metaChip(context, Icons.cloud_outlined, atmosphereLabel(match.weatherCondition, match.temperatureC)),
                     _metaChip(
                       context,
                       Icons.timer_outlined,
@@ -256,6 +315,16 @@ final duration = await probeVideoDuration(file.xFile.path);
                 ],
                 const SizedBox(height: 14),
                 _scoreCard(context, match),
+                if (match.teamASlots.isNotEmpty && match.teamBSlots.isNotEmpty)
+                  MatchPredictionCard(key: ValueKey(match.id), controller: controller, match: match, autoRefresh: true),
+                if (match.isCompleted) ...[
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    OutlinedButton.icon(onPressed: () => showSocialCard(context, heading: 'Maç sonucu', headline: '${match.scoreA} - ${match.scoreB}', subtitle: 'Takım A • Takım B', details: [match.title, _dateTime(match.playedAt)]), icon: const Icon(Icons.share_outlined), label: const Text('Sonucu paylaş')),
+                    if (!match.mvpVotingOpen && !match.mvpResultPending && match.mvpPlayerId != null && match.mvpPlayerName != null)
+                      OutlinedButton.icon(onPressed: () => showSocialCard(context, heading: 'Maçın oyuncusu • MVP', headline: match.mvpPlayerName ?? 'Oyuncu', subtitle: match.title, details: ['${match.scoreA} - ${match.scoreB}', _dateTime(match.playedAt)]), icon: const Icon(Icons.emoji_events_outlined), label: const Text('MVP paylaş')),
+                  ]),
+                ],
                 if (match.events.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   _sectionTitle(context, 'Maç Akışı', Icons.timeline_outlined),
@@ -268,9 +337,13 @@ final duration = await probeVideoDuration(file.xFile.path);
                         : null,
                   ),
                 ],
+                if (_canReplace(match) && match.allPlayers.isNotEmpty)
+                  OutlinedButton.icon(onPressed: _replacing ? null : () => _replacePlayer(context, match), icon: const Icon(Icons.person_add_alt_1), label: const Text('Gelmeyen Oyuncunun Yerine Ekle')),
                 if (match.isCompleted) ...[
                   const SizedBox(height: 18),
                   _mvpCard(context, match),
+                  if (controller.canManageMatches && controller.cloudEnabled && match.allPlayers.length >= 2)
+                    OutlinedButton.icon(onPressed: () => _swapPlayers(context, match), icon: const Icon(Icons.swap_horiz), label: const Text('Kadroda Yer Değiştir')),
                 ],
                 const SizedBox(height: 18),
                 _attendancePanel(context, match),
@@ -384,7 +457,7 @@ final duration = await probeVideoDuration(file.xFile.path);
         ? null
         : match.attendanceByPlayerId[selectedId];
 
-    final players = [...controller.players]
+    final players = [...controller.footballPlayers]
       ..sort((a, b) {
         final aStatus = match.attendanceByPlayerId[a.id];
         final bStatus = match.attendanceByPlayerId[b.id];
@@ -478,7 +551,7 @@ final duration = await probeVideoDuration(file.xFile.path);
               ),
             ],
           ),
-          if (selectedId != null && controller.isAuthenticated && !match.isCompleted) ...[
+          if (selectedId != null && controller.selectedPlayer?.footballEnabled == true && controller.isAuthenticated && (controller.canManageMatches || (!match.isCompleted && !match.isLive && !match.isLivePaused))) ...[
             const SizedBox(height: 14),
             Text(
               controller.canManageMatches ? 'Senin katılımın' : 'Katılım durumun',
@@ -493,10 +566,11 @@ final duration = await probeVideoDuration(file.xFile.path);
                   selected: myAttendance == status,
                   avatar: Icon(_attendanceIcon(status), size: 17),
                   label: Text(status.label),
-                  onSelected: (_) => _setAttendance(context, match, status),
+                  onSelected: _attendanceBusy ? null : (selected) => _setAttendance(context, match, selected ? status : null),
                 );
               }).toList(),
             ),
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('Cevabını kaldırmak için seçili seçeneğe tekrar dokun.')),
           ],
           if (controller.isAuthenticated && players.isNotEmpty) ...[
             const SizedBox(height: 14),
@@ -651,7 +725,7 @@ final duration = await probeVideoDuration(file.xFile.path);
     Color color,
   ) {
     final status = match.attendanceByPlayerId[player.id];
-    final canEdit = controller.canManageMatches && !match.isCompleted;
+    final canEdit = controller.canManageMatches;
     final isMe = controller.selectedPlayerId == player.id;
 
     return Padding(
@@ -687,19 +761,23 @@ final duration = await probeVideoDuration(file.xFile.path);
               ],
             ),
           ),
+          if (_canReplace(match) && match.containsPlayer(player.id) && status == AttendanceStatus.notGoing)
+            IconButton(tooltip: 'Yerine oyuncu seç', onPressed: _replacing ? null : () => _replacePlayer(context, match, outgoingId: player.id), icon: const Icon(Icons.person_add_alt_1)),
           if (canEdit)
-            PopupMenuButton<AttendanceStatus>(
+            PopupMenuButton<String>(
               tooltip: 'Katılım durumunu değiştir',
               onSelected: (value) => _setAttendanceForPlayer(
                 context,
                 match,
                 player,
-                value,
+                attendanceStatusFromDb(value),
               ),
-              itemBuilder: (_) => AttendanceStatus.values
+              itemBuilder: (_) => [
+                const PopupMenuItem<String>(value: 'clear', child: Text('Cevabı kaldır')),
+                ...AttendanceStatus.values
                   .map(
-                    (value) => PopupMenuItem(
-                      value: value,
+                    (value) => PopupMenuItem<String>(
+                      value: value.dbValue,
                       child: Row(
                         children: [
                           Icon(_attendanceIcon(value), size: 18),
@@ -714,6 +792,7 @@ final duration = await probeVideoDuration(file.xFile.path);
                     ),
                   )
                   .toList(),
+              ],
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 decoration: BoxDecoration(
@@ -755,20 +834,22 @@ final duration = await probeVideoDuration(file.xFile.path);
     BuildContext context,
     MatchRecord match,
     Player player,
-    AttendanceStatus status,
+    AttendanceStatus? status,
   ) async {
+    if (_attendanceBusy) return;
+    setState(() => _attendanceBusy = true);
     try {
       await controller.setAttendance(match, status, playerId: player.id);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${player.name}: ${status.label}')),
+        SnackBar(content: Text('${player.name}: ${status?.label ?? 'Cevap yok'}')),
       );
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
       );
-    }
+    } finally { if (mounted) setState(() => _attendanceBusy = false); }
   }
 
   Widget _metaChip(BuildContext context, IconData icon, String text) {
@@ -876,6 +957,66 @@ final duration = await probeVideoDuration(file.xFile.path);
     );
   }
 
+  bool _replacing = false;
+  bool _attendanceBusy = false;
+
+  bool _canReplace(MatchRecord match) => controller.canManageMatches &&
+      !match.isCompleted && match.liveStatus == MatchLiveStatus.notStarted &&
+      match.events.isEmpty && match.scoreA == 0 && match.scoreB == 0 &&
+      match.goalsByPlayerId.values.every((n) => n == 0);
+
+  Future<void> _replacePlayer(BuildContext context, MatchRecord match, {int? outgoingId}) async {
+    if (_replacing || !_canReplace(match)) return;
+    final candidates = controller.footballPlayers.where((p) => !match.containsPlayer(p.id)).toList()
+      ..sort((a, b) {
+        int rank(Player p) => switch (match.attendanceByPlayerId[p.id]) {
+          AttendanceStatus.going => 0, AttendanceStatus.maybe => 1, null => 2, AttendanceStatus.notGoing => 3,
+        };
+        final cmp = rank(a).compareTo(rank(b));
+        return cmp != 0 ? cmp : a.name.compareTo(b.name);
+      });
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kadro dışında futbol oyuncusu yok. Önce Oyuncular bölümünden ekleyin.')));
+      return;
+    }
+    int? outgoing = outgoingId, incoming;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, change) => AlertDialog(
+      title: const Text('Gelmeyen oyuncuyu değiştir'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Yeni oyuncu aynı takım ve saha konumuna yerleşir. Diğer oyuncular değişmez.'),
+        DropdownButtonFormField<int>(value: outgoing, isExpanded: true, decoration: const InputDecoration(labelText: 'Gelmeyen oyuncu'), items: [for (final p in match.allPlayers) DropdownMenuItem(value: p.id, child: Text('${p.name} · Takım ${match.teamForPlayer(p.id)} · ${match.attendanceByPlayerId[p.id]?.label ?? 'Cevap yok'}', overflow: TextOverflow.ellipsis))], onChanged: (v) => change(() => outgoing = v)),
+        DropdownButtonFormField<int>(value: incoming, isExpanded: true, decoration: const InputDecoration(labelText: 'Yerine gelecek oyuncu'), items: [for (final p in candidates) DropdownMenuItem(value: p.id, child: Text('${p.name} · ${match.attendanceByPlayerId[p.id]?.label ?? 'Cevap yok'}', overflow: TextOverflow.ellipsis))], onChanged: (v) => change(() => incoming = v)),
+      ])), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')), FilledButton(onPressed: outgoing == null || incoming == null ? null : () => Navigator.pop(ctx, true), child: const Text('Değiştir'))],
+    )));
+    if (ok != true || !mounted || !context.mounted || outgoing == null || incoming == null) return;
+    setState(() => _replacing = true);
+    try {
+      await controller.replacePlannedPlayer(match.id, outgoing!, incoming!);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Oyuncu değiştirildi.')));
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Oyuncu değiştirilemedi. Maçı yenileyin: $e')));
+    } finally { if (mounted) setState(() => _replacing = false); }
+  }
+
+  Future<void> _swapPlayers(BuildContext context, MatchRecord match) async {
+    int? first, second;
+    final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setState) {
+      List<DropdownMenuItem<int>> options(int? other) => match.allPlayers.where((p) => p.id != other).map((p) => DropdownMenuItem(value: p.id, child: Text('${p.name} • ${match.teamForPlayer(p.id)}'))).toList();
+      return AlertDialog(title: const Text('Oyuncuların yerini değiştir'), content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Olaylar oyuncuda kalır, takım ve skor yeniden hesaplanır. Yanlış gol sahibini Sonucu Güncelle ekranından değiştirin. Uyumsuz asist/bağlı olay varsa işlem iptal edilir.'),
+        DropdownButtonFormField<int>(value: first, isExpanded: true, decoration: const InputDecoration(labelText: 'İlk oyuncu'), items: options(second), onChanged: (v) => setState(() => first = v)),
+        DropdownButtonFormField<int>(value: second, isExpanded: true, decoration: const InputDecoration(labelText: 'İkinci oyuncu'), items: options(first), onChanged: (v) => setState(() => second = v)),
+      ]), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('İptal')), FilledButton(onPressed: first == null || second == null ? null : () => Navigator.pop(dialogContext, true), child: const Text('Değiştir'))]);
+    }));
+    if (confirmed != true || first == null || second == null || !context.mounted) return;
+    try {
+      await controller.swapCompletedPlayers(match.id, first!, second!);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kadro güncellendi.')));
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   Widget _mvpCard(BuildContext context, MatchRecord match) {
     final scheme = Theme.of(context).colorScheme;
     final myVoteId = controller.myMvpVoteForMatch(match.id);
@@ -915,14 +1056,21 @@ final duration = await probeVideoDuration(file.xFile.path);
             ],
           ),
           const SizedBox(height: 8),
-          if (match.mvpPlayerId != null)
+          Text('Toplam oy: ${match.mvpVoteCount}'),
+          if (match.mvpVotingOpen)
+            StreamBuilder<int>(stream: Stream<int>.periodic(const Duration(seconds: 1), (i) => i), builder: (context, snapshot) {
+              final remaining = match.mvpVotingEndsAt!.difference(DateTime.now());
+              return Text(remaining.isNegative ? 'Süre doldu • Sonucu yenileyin' : 'Kalan süre: ${remaining.inHours} sa ${remaining.inMinutes % 60} dk ${remaining.inSeconds % 60} sn');
+            }),
+          TextButton.icon(onPressed: _refreshing || !controller.cloudEnabled ? null : () => _refreshVoting(), icon: const Icon(Icons.refresh), label: Text(_refreshing ? 'Güncelleniyor…' : 'Oylamayı yenile')),
+          if (match.mvpPlayerId != null && !match.mvpVotingOpen && !match.mvpResultPending)
             Text(
               '🏆 ${match.mvpPlayerName ?? 'Oyuncu'}',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             )
           else
             Text(
-              'Oylama devam ediyor veya oylar eşit.',
+              match.mvpVotingOpen ? 'Sonuçlar oylama bitince açıklanır.' : match.mvpResultPending ? 'Oylama tamamlandı • Sonuç hesaplanıyor.' : 'Oylama kapalı • Kazanan yok veya eşitlik.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           if (myVote != null) ...[
@@ -930,6 +1078,17 @@ final duration = await probeVideoDuration(file.xFile.path);
             Text(
               'Senin oyun: ${myVote.name}',
               style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
+          if (controller.isAdmin && controller.cloudEnabled && controller.isAuthenticated) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => FootballMvpAdminDialog(controller: controller, match: match),
+              ),
+              icon: const Icon(Icons.bar_chart_rounded),
+              label: const Text('Oy dağılımını gör · Admin'),
             ),
           ],
           if (controller.canVoteForMvp(match)) ...[
@@ -947,6 +1106,7 @@ final duration = await probeVideoDuration(file.xFile.path);
 
   Future<void> _chooseMvp(BuildContext context, MatchRecord match) async {
     final current = controller.myMvpVoteForMatch(match.id);
+    final candidates = match.allPlayers.where((p) => p.id != controller.appUser?.playerId).toList();
     final selected = await showModalBottomSheet<int>(
       context: context,
       useSafeArea: true,
@@ -974,10 +1134,10 @@ final duration = await probeVideoDuration(file.xFile.path);
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: const EdgeInsets.all(10),
-                itemCount: match.allPlayers.length,
+                itemCount: candidates.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 4),
                 itemBuilder: (context, index) {
-                  final player = match.allPlayers[index];
+                  final player = candidates[index];
                   final form = controller.formRatingForPlayer(player.id);
                   return ListTile(
                     shape: RoundedRectangleBorder(
@@ -1053,20 +1213,22 @@ final duration = await probeVideoDuration(file.xFile.path);
   Future<void> _setAttendance(
     BuildContext context,
     MatchRecord match,
-    AttendanceStatus status,
+    AttendanceStatus? status,
   ) async {
+    if (_attendanceBusy) return;
+    setState(() => _attendanceBusy = true);
     try {
       await controller.setAttendance(match, status);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Katılım durumun: ${status.label}')),
+        SnackBar(content: Text(status == null ? 'Katılım cevabın kaldırıldı.' : 'Katılım durumun: ${status.label}')),
       );
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
       );
-    }
+    } finally { if (mounted) setState(() => _attendanceBusy = false); }
   }
 
   Future<void> _editResult(BuildContext context, MatchRecord match) async {
@@ -1124,6 +1286,8 @@ final duration = await probeVideoDuration(file.xFile.path);
                       ],
                     ),
                   ),
+                  if (_canReplace(match))
+                    IconButton(tooltip: 'Yerine oyuncu seç', onPressed: _replacing ? null : () => _replacePlayer(context, match, outgoingId: player.id), icon: const Icon(Icons.swap_horiz)),
                   if (selectedId == player.id)
                     const Padding(
                       padding: EdgeInsets.only(right: 6),
@@ -1132,7 +1296,7 @@ final duration = await probeVideoDuration(file.xFile.path);
                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900),
                       ),
                     ),
-                  if (match.playerWasMvp(player.id))
+                  if (!match.mvpVotingOpen && match.playerWasMvp(player.id))
                     const Padding(
                       padding: EdgeInsets.only(right: 5),
                       child: Text('🏆'),

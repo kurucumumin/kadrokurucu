@@ -1,0 +1,8 @@
+# YALNIZCA /home/kadrokur/public_html/.htaccess dosyasina EKLENECEK ornek.
+# Var olan yonlendirmeleri, guvenlik kurallarini veya SEO ayarlarini silmeyin.
+# Hosting ekibinin mod_headers/LiteSpeed destegini teyit edin.
+<IfModule mod_headers.c>
+  <FilesMatch "^(index\.html|flutter_bootstrap\.js|flutter\.js|flutter_service_worker\.js|main\.dart\.(js|wasm|mjs)|version\.json|kadro_version\.js|manifest\.json|AssetManifest\..*|FontManifest\.json|favicon\.png)$">
+    Header set Cache-Control "no-cache, max-age=0, must-revalidate"
+  </FilesMatch>
+</IfModule>

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'paged_read.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/attendance.dart';
@@ -16,19 +18,28 @@ import '../models/user_role.dart';
 class SupabaseRepository {
   final SupabaseClient client;
 
-  SupabaseRepository(this.client);
+  final SupabaseClient _session;
+  final String? communityId;
 
-  bool get hasAuthenticatedUser => client.auth.currentUser != null;
-  String? get currentUserId => client.auth.currentUser?.id;
-  String? get currentUserEmail => client.auth.currentUser?.email;
+  SupabaseRepository(this.client, {SupabaseClient? session, this.communityId})
+      : _session = session ?? client;
 
-  Stream<AuthState> get authChanges => client.auth.onAuthStateChange;
+  Future<Map<String, dynamic>> portal(String op, [Map<String, dynamic> args = const {}]) async {
+    final data = await client.rpc('community_portal_v320', params: {'op': op, 'args': args});
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  bool get hasAuthenticatedUser => _session.auth.currentUser != null;
+  String? get currentUserId => _session.auth.currentUser?.id;
+  String? get currentUserEmail => _session.auth.currentUser?.email;
+
+  Stream<AuthState> get authChanges => _session.auth.onAuthStateChange;
 
   Future<AuthResponse> signUpWithPassword({
     required String email,
     required String password,
   }) {
-    return client.auth.signUp(
+    return _session.auth.signUp(
       email: email.trim(),
       password: password,
     );
@@ -38,20 +49,20 @@ class SupabaseRepository {
     required String email,
     required String password,
   }) {
-    return client.auth.signInWithPassword(
+    return _session.auth.signInWithPassword(
       email: email.trim(),
       password: password,
     );
   }
 
-  Future<void> signOut() => client.auth.signOut();
+  Future<void> signOut() => _session.auth.signOut();
 
 
   Future<void> deleteCurrentAccount() async {
     if (!hasAuthenticatedUser) {
       throw StateError('Silinecek aktif hesap bulunamadı.');
     }
-    final response = await client.functions.invoke('delete-account');
+    final response = await _session.functions.invoke('delete-account');
     if (response.status < 200 || response.status >= 300) {
       throw StateError('Hesap silinemedi. Lütfen tekrar dene.');
     }
@@ -118,62 +129,34 @@ class SupabaseRepository {
   }
 
   Future<AppUser?> fetchCurrentAppUser() async {
-    final user = client.auth.currentUser;
-    if (user == null) return null;
-    final row = await client
-        .from('app_users')
-        .select('user_id,email,role,player_id')
-        .eq('user_id', user.id)
-        .maybeSingle();
-    if (row == null) return null;
-    return AppUser(
-      userId: row['user_id']?.toString() ?? user.id,
-      email: row['email']?.toString() ?? user.email ?? '',
-      role: userRoleFromDb(row['role']?.toString()),
-      playerId: (row['player_id'] as num?)?.toInt(),
-    );
+    final id = currentUserId;
+    if (id == null || communityId == null) return null;
+    return (await fetchAppUsers()).where((member) => member.userId == id).firstOrNull;
   }
 
   Future<List<AppUser>> fetchAppUsers() async {
-    final rows = await client
-        .from('app_users')
-        .select('user_id,email,role,player_id')
-        .order('email', ascending: true);
-    return rows
-        .map<AppUser>(
-          (row) => AppUser(
-            userId: row['user_id']?.toString() ?? '',
-            email: row['email']?.toString() ?? '',
-            role: userRoleFromDb(row['role']?.toString()),
-            playerId: (row['player_id'] as num?)?.toInt(),
-          ),
-        )
-        .toList();
+    final data = await portal('members');
+    return (data['members'] as List).map((row) => AppUser(
+      userId: row['user_id'] as String,
+      email: row['user_id'] == currentUserId ? currentUserEmail ?? '' : '',
+      displayName: row['display_name'] as String?,
+      isOwner: row['owner'] == true,
+      role: userRoleFromDb(row['role'] as String),
+      playerId: (row['player_id'] as num?)?.toInt(),
+    )).toList();
   }
 
   Future<void> setUserRole(String userId, UserRole role) async {
-    await client
-        .from('app_users')
-        .update({'role': role.dbValue, 'updated_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('user_id', userId);
-  }
-
-  Future<AppUser> claimPlayerProfile(int playerId) async {
-    await client.rpc('claim_player_profile', params: {'p_player_id': playerId});
-    final profile = await fetchCurrentAppUser();
-    if (profile == null) {
-      throw StateError('Kullanıcı profili oluşturulamadı.');
-    }
-    return profile;
+    await portal('role', {'group_id': communityId, 'user_id': userId, 'role': role.dbValue});
   }
 
   Future<List<Player>> fetchPlayers() async {
-    final rows = await client
-        .from('players')
-        .select('id,name,position,rating,auth_user_id')
-        .order('name', ascending: true);
-
-    return rows.map<Player>(_playerFromRow).toList();
+    return readAllPages<Player>((offset, end) async {
+      final rows = await client.from('players')
+          .select('id,name,position,rating,auth_user_id,football_enabled')
+          .order('name').order('id').range(offset, end);
+      return rows.map<Player>(_playerFromRow).toList();
+    }, keyOf: (player) => player.id);
   }
 
   Future<Player> addPlayer({
@@ -181,15 +164,9 @@ class SupabaseRepository {
     required Position position,
     required double rating,
   }) async {
-    final row = await client
-        .from('players')
-        .insert({
-          'name': name.trim(),
-          'position': position.name,
-          'rating': rating,
-        })
-        .select('id,name,position,rating,auth_user_id')
-        .single();
+    final row = await client.rpc('add_football_player_v301', params: {
+      'p_name': name.trim(), 'p_position': position.name, 'p_rating': rating,
+    }).single();
 
     return _playerFromRow(row);
   }
@@ -203,26 +180,32 @@ class SupabaseRepository {
           'rating': player.rating,
         })
         .eq('id', player.id)
-        .select('id,name,position,rating,auth_user_id')
+        .select('id,name,position,rating,auth_user_id,football_enabled')
         .single();
 
     return _playerFromRow(row);
   }
 
   Future<void> deletePlayer(int id) async {
-    await client.from('players').delete().eq('id', id);
+    await client.from('players').update({'football_enabled': false}).eq('id', id).select('id').single();
   }
 
-  Future<List<MatchRecord>> fetchMatches() async {
-    final rows = await client.from('matches').select('''
+  Future<List<MatchRecord>> fetchMatches({String? matchId}) async {
+    const columns = '''
       id,
       played_at,
+      created_at,
       title,
       venue,
       notes,
+      weather_condition,
+      temperature_c,
       duration_minutes,
       mvp_player_id,
       mvp_player_name,
+      mvp_voting_ends_at,
+      mvp_vote_count,
+      mvp_finalized,
       team_size_label,
       formation_id,
       formation_name,
@@ -263,9 +246,21 @@ class SupabaseRepository {
         player_id,
         status
       )
-    ''').order('played_at', ascending: false);
-
-    return rows.map<MatchRecord>(_matchFromRow).toList();
+    ''';
+    if (matchId != null) {
+      final rows = await client.from('matches').select(columns).eq('id', matchId);
+      return rows.map<MatchRecord>(_matchFromRow).toList();
+    }
+    return readAllPages<MatchRecord>(
+      (offset, end) async {
+        final rows = await client.from('matches').select(columns)
+            .order('played_at', ascending: false)
+            .order('id', ascending: false)
+            .range(offset, end);
+        return rows.map<MatchRecord>(_matchFromRow).toList();
+      },
+      keyOf: (match) => match.id,
+    );
   }
 
   Future<void> saveMatch(MatchRecord match) async {
@@ -275,6 +270,8 @@ class SupabaseRepository {
       'title': match.title,
       'venue': match.venue.trim(),
       'notes': match.notes.trim(),
+      'weather_condition': match.weatherCondition,
+      'temperature_c': match.temperatureC,
       'duration_minutes': match.durationMinutes,
       'mvp_player_id': match.mvpPlayerId,
       'mvp_player_name': match.mvpPlayerName,
@@ -325,6 +322,8 @@ class SupabaseRepository {
       'title': match.title,
       'venue': match.venue.trim(),
       'notes': match.notes.trim(),
+      'weather_condition': match.weatherCondition,
+      'temperature_c': match.temperatureC,
       'duration_minutes': match.durationMinutes,
       'mvp_player_id': null,
       'mvp_player_name': null,
@@ -348,13 +347,22 @@ class SupabaseRepository {
     if (members.isNotEmpty) {
       await client.from('match_players').insert(members);
     }
-    final attendance = _attendanceRows(match);
-    if (attendance.isNotEmpty) {
-      await client.from('match_attendance').upsert(
-            attendance,
-            onConflict: 'match_id,player_id',
-          );
-    }
+    // Attendance is an independent RSVP record. Never overwrite it when regenerating a roster.
+  }
+
+  Future<void> replacePlannedPlayer(MatchRecord before, int outgoing, int incoming, double balance) async {
+    await client.rpc('replace_football_player_v301', params: {
+      'p_match_id': before.id, 'p_out': outgoing, 'p_in': incoming,
+      'p_expected': {for (final e in before.teamASlots.entries) 'A:${e.key}': e.value.id,
+        for (final e in before.teamBSlots.entries) 'B:${e.key}': e.value.id},
+      'p_balance': balance,
+    });
+  }
+
+  Future<void> swapCompletedPlayers(String matchId, int first, int second) async {
+    await client.rpc('swap_completed_match_players_v215', params: {
+      'p_match_id': matchId, 'p_first': first, 'p_second': second,
+    });
   }
 
   Future<void> updateMatchResult(MatchRecord match) async {
@@ -453,7 +461,7 @@ class SupabaseRepository {
   }
 
   Future<Map<String, int>> fetchMyMvpVotes() async {
-    final user = client.auth.currentUser;
+    final user = _session.auth.currentUser;
     if (user == null) return const {};
     final rows = await client
         .from('match_mvp_votes')
@@ -466,11 +474,22 @@ class SupabaseRepository {
     };
   }
 
+  /// The server checks the Admin role and reads only the requested football match.
+  Future<List<Map<String, dynamic>>> fetchAdminMvpReport(String matchId) async {
+    final result = await client.rpc(
+      'football_mvp_admin_report_v3013',
+      params: {'p_match_id': matchId},
+    );
+    return (result as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
   Future<void> castMvpVote({
     required String matchId,
     required int playerId,
   }) async {
-    final user = client.auth.currentUser;
+    final user = _session.auth.currentUser;
     if (user == null) throw StateError('MVP oyu için giriş yapmalısın.');
     await client.from('match_mvp_votes').upsert(
       {
@@ -486,8 +505,14 @@ class SupabaseRepository {
   Future<void> setAttendance({
     required String matchId,
     required int playerId,
-    required AttendanceStatus status,
+    required AttendanceStatus? status,
   }) async {
+    if (status == null) {
+      await client.from('match_attendance').delete().eq('match_id', matchId).eq('player_id', playerId);
+      final remaining = await client.from('match_attendance').select('player_id').eq('match_id', matchId).eq('player_id', playerId).maybeSingle();
+      if (remaining != null) throw StateError('Katılım kaydı kaldırılamadı.');
+      return;
+    }
     await client.from('match_attendance').upsert(
       {
         'match_id': matchId,
@@ -555,7 +580,7 @@ class SupabaseRepository {
           table: 'notifications',
           callback: (payload) {
             final row = Map<String, dynamic>.from(payload.newRecord);
-            if (row.isEmpty) return;
+            if (row.isEmpty || row['community_id'] != communityId) return;
             onInsert(AppNotification.fromMap(row));
           },
         );
@@ -582,10 +607,13 @@ class SupabaseRepository {
   }
 
   Future<AppUser> redeemPlayerInvite(String code) async {
-    await client.rpc(
-      'redeem_player_invite_v213',
+    final status = await client.rpc(
+      'redeem_player_invite_v2201',
       params: {'p_code': code.trim().toUpperCase()},
     );
+    if (status != 'ok') {
+      throw StateError(status == 'limited' ? 'invite_attempt_limit' : 'invite_invalid');
+    }
     final profile = await fetchCurrentAppUser();
     if (profile == null || profile.playerId == null) {
       throw StateError('Davet kodu kullanıldı ancak oyuncu profili bağlanamadı.');
@@ -755,6 +783,7 @@ class SupabaseRepository {
     );
 
     return Player(
+      footballEnabled: row['football_enabled'] as bool? ?? true,
       id: (row['id'] as num).toInt(),
       name: row['name']?.toString() ?? '',
       position: position,
@@ -890,10 +919,16 @@ class SupabaseRepository {
       playedAt:
           DateTime.tryParse(row['played_at']?.toString() ?? '')?.toLocal() ??
               DateTime.now(),
+      createdAt: DateTime.tryParse(row['created_at']?.toString() ?? ''),
       title: row['title']?.toString() ?? 'Halı Saha Maçı',
       venue: row['venue']?.toString() ?? '',
       notes: row['notes']?.toString() ?? '',
+      weatherCondition: row['weather_condition']?.toString() ?? '',
+      temperatureC: (row['temperature_c'] as num?)?.toInt(),
       durationMinutes: (row['duration_minutes'] as num?)?.toInt() ?? 60,
+      mvpVotingEndsAt: DateTime.tryParse(row['mvp_voting_ends_at']?.toString() ?? ''),
+      mvpVoteCount: (row['mvp_vote_count'] as num?)?.toInt() ?? 0,
+      mvpFinalized: row['mvp_finalized'] == true,
       mvpPlayerId: (row['mvp_player_id'] as num?)?.toInt(),
       mvpPlayerName: row['mvp_player_name']?.toString(),
       teamSizeLabel: row['team_size_label']?.toString() ?? '8v8',

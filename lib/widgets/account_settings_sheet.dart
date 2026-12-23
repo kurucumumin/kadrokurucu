@@ -2,10 +2,78 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/user_role.dart';
+import '../models/app_version.dart';
+import '../models/position.dart';
+import 'profile_role_badge.dart';
+import 'player_profile_sheet.dart';
 import '../models/blocked_user.dart';
 import '../services/app_controller.dart';
 import '../services/app_links.dart';
 import '../ui/responsive.dart';
+
+Future<bool> confirmAccountDeletion(BuildContext context) async {
+    final first = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hesabı kalıcı olarak sil?'),
+        content: const Text(
+          'Tüm topluluklardaki hesabın ve bağlı oyuncu kayıtların silinecek. Sahibi olduğun bir toplulukta başka yönetici yoksa önce bir yönetici ata. Maç geçmişindeki takım sonucu gibi ortak kayıtlar istatistik bütünlüğü için anonimleştirilmiş olarak kalabilir. Bu işlem geri alınamaz.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Devam Et'),
+          ),
+        ],
+      ),
+    );
+    if (first != true || !context.mounted) return false;
+
+    var confirmation = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Son onay'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Silme işlemini onaylamak için aşağıya SİL yaz.'),
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: (value) => confirmation = value,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'SİL'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+              context,
+              confirmation.trim().toUpperCase() == 'SİL',
+            ),
+            child: const Text('Hesabı Sil'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+
+}
 
 Future<void> showAccountSettings(
   BuildContext context,
@@ -65,6 +133,7 @@ class _AccountSettingsBody extends StatefulWidget {
 
 class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
   bool _busy = false;
+  int _profileRefresh = 0;
 
   Future<void> _launch(Uri uri) async {
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -197,73 +266,12 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
   }
 
   Future<void> _deleteAccount() async {
-    final first = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hesabı kalıcı olarak sil?'),
-        content: const Text(
-          'Hesabın ve hesabına bağlı kişisel veriler silinecek. Maç geçmişindeki takım sonucu gibi ortak kayıtlar istatistik bütünlüğü için anonimleştirilmiş olarak kalabilir. Bu işlem geri alınamaz.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Devam Et'),
-          ),
-        ],
-      ),
-    );
-    if (first != true || !mounted) return;
-
-    final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Son onay'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Silme işlemini onaylamak için aşağıya SİL yaz.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'SİL'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              controller.text.trim().toUpperCase() == 'SİL',
-            ),
-            child: const Text('Hesabı Sil'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (confirmed != true || !mounted) return;
-
+    if (!await confirmAccountDeletion(context) || !mounted) return;
     setState(() => _busy = true);
     try {
       await widget.controller.deleteMyAccount();
       if (!mounted) return;
-      widget.close();
+      if (ModalRoute.of(context)?.isCurrent == true) widget.close();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Hesabın silindi.')),
       );
@@ -286,12 +294,14 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
     final player = widget.controller.selectedPlayer;
     final role = widget.controller.currentRole;
     final authenticated = widget.controller.isAuthenticated;
+    final stats = player == null || !player.footballEnabled ? null : widget.controller.statisticsForPlayer(player.id);
+    final admin = role == UserRole.admin;
 
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text('Hesap ve Ayarlar'),
+        title: const Text('Profil ve Ayarlar'),
         actions: [
           IconButton(
             onPressed: widget.close,
@@ -310,30 +320,22 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [scheme.primaryContainer, scheme.surfaceContainerHighest],
+                  colors: [scheme.primaryContainer, scheme.secondaryContainer],
                 ),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: scheme.primary,
-                    foregroundColor: scheme.onPrimary,
-                    child: Text(
-                      player?.name.isNotEmpty == true
-                          ? player!.name[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-                    ),
-                  ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  ProfilePhoto(key: ValueKey(_profileRefresh), controller: widget.controller,
+                    playerId: widget.controller.appUser?.playerId, name: player?.name ?? 'Hesap',
+                    radius: 30, editable: authenticated),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          player?.name ?? (authenticated ? 'Hesap bağlı değil' : 'Misafir'),
+                          player?.name ?? widget.controller.appUser?.displayName ?? 'Hesap',
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                         ),
                         const SizedBox(height: 2),
@@ -342,27 +344,32 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (role != null) ...[
-                          const SizedBox(height: 7),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.verified_user_outlined, size: 16),
-                            label: Text(role.label),
-                          ),
-                        ],
+                        const SizedBox(height: 7),
+                        ProfileRoleBadge(role: role),
+                        if (player?.footballEnabled == true) Text('Futbol · ${positionToText(player!.position)}'),
                       ],
                     ),
                   ),
+                ]),
+                if (player != null && authenticated) OutlinedButton.icon(onPressed: () async { await showPlayerProfile(context, widget.controller, player); if (mounted) setState(() => _profileRefresh++); }, icon: const Icon(Icons.badge_outlined), label: const Text('Oyuncu özgeçmişim')),
+                if (admin) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Topluluk yöneticisi', style: TextStyle(fontWeight: FontWeight.w700))),
+                if (stats != null) ...[
+                  const SizedBox(height: 12), const Divider(),
+                  Row(children: [
+                    for (final item in [('Maç', stats.matches), ('Gol', stats.goals), ('Asist', stats.assists), ('MVP', stats.mvpAwards)])
+                      Expanded(child: Column(children: [Text('${item.$2}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)), Text(item.$1, style: Theme.of(context).textTheme.labelSmall)])),
+                  ]),
+                  const SizedBox(height: 4), const Text('Futbol performansı', textAlign: TextAlign.center),
                 ],
-              ),
+              ]),
             ),
             const SizedBox(height: 16),
             _SectionTitle('Hesap'),
             _SettingsTile(
               icon: authenticated ? Icons.manage_accounts_outlined : Icons.login,
-              title: authenticated ? 'Oyuncu / hesap seçimini değiştir' : 'Giriş yap veya hesap oluştur',
+              title: authenticated ? 'Oyuncu profili / hesabım' : 'Giriş yap veya hesap oluştur',
               subtitle: authenticated
-                  ? 'Bağlı oyuncu profilini veya oturumunu yönet.'
+                  ? 'Davet koduyla profil bağla veya oturumunu yönet.'
                   : 'Kişiselleştirilmiş istatistik ve katılım için giriş yap.',
               onTap: _busy
                   ? null
@@ -380,7 +387,7 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
                     : () async {
                         setState(() => _busy = true);
                         await widget.controller.signOut();
-                        if (!mounted) return;
+                        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
                         widget.close();
                       },
               ),
@@ -436,6 +443,8 @@ class _AccountSettingsBodyState extends State<_AccountSettingsBody> {
                 onTap: () => _launch(AppLinks.accountDeletion),
               ),
             ],
+            const SizedBox(height: 16),
+            const Text('KadroKurucu v$appVersion · Build $appBuildNumber', textAlign: TextAlign.center),
             if (_busy) ...[
               const SizedBox(height: 16),
               const Center(child: CircularProgressIndicator()),

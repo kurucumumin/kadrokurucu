@@ -1,0 +1,4 @@
+KadroKurucu 2.19.0+25 — Player Experience, ilk paket
+2.18.0+24 ve önceki güncellemeler üzerine kopyalayın.
+Yeni: profil seçici, son 5 maç trendi, kariyer rekorları, kişisel gol videosu galerisi (mevcut signed URL ve rapor/engelleme işlemleri), rozetlerde font bağımlılığını azaltan metin simgeleri. Yeni SQL veya bağımlılık yok.
+Fotoğraf, forma numarası ve haftanın kadrosu bu pakette yok. Canlı ortam ve Flutter SDK testleri yapılmadı. flutter pub get; flutter analyze; flutter test; ardından flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json

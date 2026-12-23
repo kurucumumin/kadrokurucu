@@ -1,0 +1,10 @@
+KadroKurucu 2.21.0+28 — MultiSport Foundation / UI 1
+Ön koşul: 2.20.1+27 ve önceki paketlerin uygulanmış olması.
+Sadece değişen dosyaları proje köküne çıkarın.
+SQL yok. Futbol veritabanı, sorgular ve modeller değişmedi.
+Yeni: üst spor seçicisi, cihazda kalıcı spor tercihi, basketbol/voleybol için ayrı renk geçişli ön izleme ekranı, saha çizgileri ve spora özel vurgu paleti. Futbol navigasyonu diğer spor ön izlemelerinde gizlenir. Maç bildiriminden açılış futbola döner.
+Yeni sporlar henüz veri yazmaz/okumaz; kadro, maç, skor, istatistik ve spor bazlı DB şeması sonraki paketlerde. Global tema değil, spor ön izleme alanı temalanmıştır.
+Test: flutter pub get; flutter analyze; flutter test; flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+Canlı kontrol: 320px mobil, masaüstü, açık/koyu tema; spor değiştir, yenile, tercih korunsun; futbola dön, mevcut maç/oyuncu/istatistik aynı; maç bildirimi futbola dönsün; giriş/izleyici/davet akışı eskisi gibi; basketbol/voleybol ekranlarında maç oluşturma yok.
+Playwright: sonraki test altyapısı aşamasına eklendi; test ortamında giriş, spor seçimi, yeniden yükleme, mobil taşma ve kadro/davet senaryoları; canlıda sadece salt okunur smoke testler, ayrı test ortamı olmadan yazma testleri yapılmamalı.
+Açık iş: eş zamanlı maç düzenleme koruması, spor bazlı veri izolasyonu ve gerçek yeni spor modülleri. Flutter SDK yok; derleme/test yürütülmedi.

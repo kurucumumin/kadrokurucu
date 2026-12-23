@@ -1,0 +1,9 @@
+KadroKurucu v2.15.0+21 — aday güncelleme paketi (DERLENMEDİ)
+
+1. Yedek alın; önce test Supabase projesinde iki migration dosyasını sıra ile çalıştırın: mvp_roster, match_edit. pg_cron extension ve cron.schedule yetkisi gerekir.
+2. ZIP içindeki dosyaları proje köküne kopyalayın. flutter pub get, flutter analyze, flutter test, flutter build web --release.
+3. Test: yeni maç bitir, izleyici/oyuncu oy ver, kendi oyunu reddet, aynı hesap oy değiştir, 24 saat kapanışı ve cron sonucu; eşitlik; eski maçların korunması; oyuncu değişimi, gol aktarımı, asist ve video; profil karşılaştırma/rozetler.
+4. Canlıya geçmeden önce Android/iOS build ve RLS testleri. Bu ortamda Flutter/Dart/PostgreSQL yok; migration çalıştırılmadı.
+
+Kararlar: yeni maçlar 24 saat, mevcut geçmiş maçlar kapalı ve MVP korunur. Tüm oturum açmış hesaplar oy verebilir, sadece kadro adayları. Cron en geç sonraki dakikada sonucu yayınlar; ekrandaki yenileme düğmesi sonucu getirir. En iyi takım arkadaşı en az 3 ortak maçta galibiyet oranına göre. Rozetler geçmişten dinamik hesaplanır; eşit liderler aynı rozeti alır; seri eşiği 3.
+Kısıt: kadro değişimi bağlı asist/oyuncu tutarsızlığı varsa geri alınır; önce ilgili olayı düzeltin. Kadro değişikliği DB audit kaydı var; tüm sonuç değişikliklerinin audit ekranı yok. Sezon sistemi yok.

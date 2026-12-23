@@ -1,0 +1,28 @@
+KadroKurucu v3.0.2+28 — Ortak havuz, ikon ve futbol katılım güncellemesi
+
+KAPSAM
+- Tüm platformlarda yeni özgün saha/kadro simgesi; uygulama üst başlığı da güncellendi.
+- Futbol, Maçlar > planlanan maç > takım listesinde değiştir simgesi; katılım listesinde kadrodaki Gelemiyorum yanıtlı oyuncunun yanında doğrudan yerine oyuncu seçme simgesi.
+- Yedek listesinde Geliyorum, Belirsiz, Cevap yok ve Gelemiyorum sıralaması. Var olan v301 RPC'si korunur. Takım/slot korunur; eski oyuncu Gelemiyorum ve yeni oyuncu Geliyorum olur. Sadece başlamamış, skorsuz/olaysız maçlar.
+- Futbol ana sayfa ve maç detayında seçili katılım yanıtına tekrar dokunarak cevabı kaldırma; yöneticiler de katılım menüsünden kaldırabilir. Bu işlem kadrodan çıkarmaz. Var olan planlı maçın kadrosunu yeniden oluşturmak silinen cevabı geri getirmez; katılım bağımsızdır.
+- Ortak havuz: Topluluklar & Ligler yanındaki düğme. TRY/EUR ayrı; tüm branşların ortak kasası. Gerçekleşen para girişi, ürün hedefi, satın alma kaydı, toplam/kalan bakiye, ürün durumları, yöneticilere son 100 işlem. Ürünler için ayrı rezervasyon yapılmaz; bakiye ortaktır. Ödeme altyapısı veya para transferi değildir. Yalnızca organizatör/admin kayıt girer; giriş yapanlar özet/ürünleri görür. Finans hareketi ekleme dışında silme/düzeltme/iade arayüzü bu sürümde yoktur.
+
+KURULUM
+1. Veritabanının yedeğini alın. Önce önceki v301, v3012, v3013 SQL güncellemelerinin uygulanmış olduğundan emin olun. Bu paketteki supabase/checks/apply_v302_team_fund.sql dosyasını Supabase SQL Editor'da çalıştırın. Ardından check_v302_team_fund.sql çalıştırın. SQL mevcut futbol verilerini silmez.
+2. ZIP dosyasını proje köküne aynı dizin yapısıyla açın. Paket son gönderilen v3.0.1 değişikliklerinin üzerine hazırlanmıştır; yalnız yeni değişiklikleri içerir.
+3. flutter pub get
+   flutter analyze --no-fatal-infos --no-fatal-warnings
+   flutter test
+4. Web: flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+   Android: flutter build appbundle --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+   iOS: GitHub/Codemagic mevcut release akışı. Native ikon için yeni mobil build gerekir. Web favicon/PWA için tarayıcı önbelleği veya yeniden kurulum gerekebilir.
+
+CANLIYA ÖNCE TEST (test projesinde ve farklı rollerle)
+- Admin/organizatör: TRY havuzuna 150 TL giriş kaydet; 100 TL hedefli Top ve 80 TL hedefli Yelek ekle. Top satın alımını 90 TL olarak kaydet. Top Alındı, toplam 150 TL, harcanan 90 TL, bakiye 60 TL, yelek için eksik 20 TL. Yeleği 80 TL satın alınmış olarak kaydetmek reddedilmeli. EUR havuzu değişmemeli.
+- Normal oyuncu: havuz özeti/ürünler okunmalı; işlem geçmişi görülmemeli; API ile ekleme reddedilmeli. Anon erişimi reddedilmeli.
+- Futbol: kendi Geliyorum cevabına tekrar dokun. Cevap Yok olmalı, yeniden girişte de yok kalmalı. Kadro değişmemeli. Kadroyu yeniden oluşturunca silinen yanıt geri dönmemeli. Başlamış maçta normal oyuncu API'den de silme yapamamalı.
+- Planlı maçta gelmeyen oyuncu yanındaki ikonla dışarıdan oyuncu seç; kadro sayısı, takım ve konum değişmemeli. Aynı oyuncu iki kez eklenememeli. Başlamış maçta bu buton bulunmamalı.
+- MVP Admin raporu, son 5 maç, voleybol pasör şartı ve takas akışlarını regresyon test edin.
+
+DOĞRULAMA SINIRI
+Kaynak paketleri birleştirilip değişiklikler incelendi, platform ikonları boyutlarıyla üretildi ve ZIP bütünlüğü kontrol edildi. Bu ortamda Flutter/Dart SDK ve canlı/test PostgreSQL erişimi olmadığı için Flutter testleri, derleme ve SQL rol testleri çalıştırılmadı. Test sonuçları görülmeden mağaza veya canlı ortama göndermeyin.

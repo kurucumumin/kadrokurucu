@@ -1,3 +1,4 @@
+import '../widgets/player_profile_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -93,10 +94,13 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
             autofocus: true,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Oyuncu adı',
-              prefixIcon: Icon(Icons.person_outline),
-            ),
+            decoration: InputDecoration(
+  labelText: 'Oyuncu adı',
+  helperText: player == null
+      ? 'Başka branşta kayıtlı aynı isim futbol havuzuna eklenir.'
+      : null,
+  prefixIcon: const Icon(Icons.person_outline),
+),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<Position>(
@@ -260,8 +264,8 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                   const SizedBox(height: 12),
                   SelectableText(
                     invite.code,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
                         ),
                   ),
                   const SizedBox(height: 8),
@@ -324,8 +328,8 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Oyuncuyu sil?'),
-        content: Text('${player.name} oyuncu havuzundan kaldırılacak. Geçmiş maç kayıtları korunur.'),
+        title: const Text('Futbol havuzundan kaldır?'),
+        content: Text('${player.name} futbol havuzundan kaldırılacak. Diğer branşları, hesabı ve geçmiş maç kayıtları korunur.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
           FilledButton.tonal(onPressed: () => Navigator.pop(context, true), child: const Text('Sil')),
@@ -354,7 +358,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
       animation: widget.controller,
       builder: (context, _) {
         final query = _searchController.text.trim().toLowerCase();
-        final players = widget.controller.players.where((player) {
+        final players = widget.controller.footballPlayers.where((player) {
           final matchesSearch = query.isEmpty || player.name.toLowerCase().contains(query);
           final matchesPosition = _filter == null || player.position == _filter;
           return matchesSearch && matchesPosition;
@@ -439,7 +443,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Text('${widget.controller.players.length} kayıtlı oyuncu', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${widget.controller.footballPlayers.length} kayıtlı oyuncu', style: const TextStyle(fontWeight: FontWeight.w800)),
                       const Spacer(),
                       if (query.isNotEmpty || _filter != null)
                         Text('${players.length} sonuç', style: Theme.of(context).textTheme.bodySmall),
@@ -449,8 +453,8 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                   if (players.isEmpty)
                     _EmptyState(
                       icon: Icons.group_add_outlined,
-                      title: widget.controller.players.isEmpty ? 'Henüz oyuncu yok' : 'Eşleşen oyuncu bulunamadı',
-                      subtitle: widget.controller.players.isEmpty
+                      title: widget.controller.footballPlayers.isEmpty ? 'Henüz oyuncu yok' : 'Eşleşen oyuncu bulunamadı',
+                      subtitle: widget.controller.footballPlayers.isEmpty
                           ? 'İlk oyuncunu ekleyerek kalıcı oyuncu havuzunu oluşturmaya başla.'
                           : 'Arama veya filtreyi değiştir.',
                     )
@@ -483,7 +487,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
       collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       leading: const Icon(Icons.admin_panel_settings_outlined),
       title: const Text('Kullanıcı Yetkileri', style: TextStyle(fontWeight: FontWeight.w900)),
-      subtitle: const Text('Admin olarak kayıtlı hesapların rollerini yönet.'),
+      subtitle: const Text('Bu topluluğun üye rollerini yönet.'),
       children: widget.controller.appUsers.map((user) {
         final rolePicker = DropdownButtonFormField<UserRole>(
           value: user.role,
@@ -491,7 +495,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
           items: UserRole.values
               .map((role) => DropdownMenuItem(value: role, child: Text(role.label)))
               .toList(),
-          onChanged: user.userId == widget.controller.appUser?.userId
+          onChanged: user.isOwner || user.userId == widget.controller.appUser?.userId
               ? null
               : (role) async {
                   if (role == null) return;
@@ -513,7 +517,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: const CircleAvatar(child: Icon(Icons.person_outline)),
                 title: Text(
-                  user.email.isEmpty ? user.userId : user.email,
+                  user.displayName ?? (user.email.isEmpty ? 'Üye' : user.email),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w800),
@@ -567,7 +571,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
       ),
       child: Row(
         children: [
-          CircleAvatar(
+          InkWell(onTap: () => showPlayerProfile(context, widget.controller, player), borderRadius: BorderRadius.circular(40), child: CircleAvatar(
             radius: 24,
             backgroundColor:
                 isMe ? scheme.primary : scheme.primaryContainer,
@@ -578,7 +582,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 color: isMe ? scheme.onPrimary : scheme.onPrimaryContainer,
               ),
             ),
-          ),
+          )),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -587,7 +591,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
+                      child: InkWell(onTap: () => showPlayerProfile(context, widget.controller, player), child: Text(
                         player.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -595,7 +599,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                           fontWeight: FontWeight.w900,
                           fontSize: 15,
                         ),
-                      ),
+                      )),
                     ),
                     if (isMe) ...[
                       const SizedBox(width: 7),
@@ -640,6 +644,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
               ],
             ),
           ),
+          if (!context.isCompact) IconButton(tooltip: 'Oyuncu profili', onPressed: () => showPlayerProfile(context, widget.controller, player), icon: const Icon(Icons.badge_outlined)),
           if (context.isCompact && widget.controller.canManagePlayers)
             PopupMenuButton<String>(
               tooltip: 'Oyuncu işlemleri',
@@ -676,7 +681,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 ),
               ],
             )
-          else ...[
+          else if (!context.isCompact) ...[
             if (widget.controller.canManagePlayers && player.authUserId == null)
               IconButton(
                 tooltip: 'Davet oluştur',

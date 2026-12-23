@@ -9,7 +9,6 @@ import '../models/player.dart';
 import '../services/app_controller.dart';
 import '../services/video_probe.dart';
 import 'goal_video_dialog.dart';
-import 'legal_consent.dart';
 import 'match_timeline.dart';
 
 class LiveMatchDialog extends StatefulWidget {
@@ -29,6 +28,28 @@ class LiveMatchDialog extends StatefulWidget {
 class _LiveMatchDialogState extends State<LiveMatchDialog> {
   late MatchRecord _match;
   Timer? _ticker;
+  Timer? _spectatorTicker;
+  bool _polling = false;
+  bool _stale = false;
+  bool get _readOnly => !widget.controller.canManageMatches;
+
+  Future<void> _pollScore() async {
+    if (_polling || !_readOnly || !mounted) return;
+    final repo = widget.controller.remoteRepository;
+    if (repo == null) return;
+    _polling = true;
+    try {
+      final matches = await repo.fetchMatches(matchId: _match.id);
+      if (!mounted) return;
+      setState(() {
+        if (matches.isNotEmpty) _match = matches.first;
+        _stale = matches.isEmpty;
+        _now = DateTime.now();
+      });
+    } catch (_) {
+      if (mounted) setState(() => _stale = true);
+    } finally { _polling = false; }
+  }
   DateTime _now = DateTime.now();
   bool _busy = false;
   String? _error;
@@ -37,6 +58,10 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
   void initState() {
     super.initState();
     _match = widget.match;
+    if (_readOnly) {
+      _pollScore();
+      _spectatorTicker = Timer.periodic(const Duration(seconds: 5), (_) => _pollScore());
+    }
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || !_match.isLive) return;
       setState(() => _now = DateTime.now());
@@ -46,6 +71,7 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _spectatorTicker?.cancel();
     super.dispose();
   }
 
@@ -72,7 +98,7 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
   }
 
   Future<void> _setStateAction(LiveMatchAction action) async {
-    if (_busy) return;
+    if (_busy || _readOnly) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -95,7 +121,7 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
   }
 
   Future<void> _saveProgress(MatchRecord next) async {
-    if (_busy) return;
+    if (_busy || _readOnly) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -131,7 +157,8 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
     await _saveProgress(next);
   }
 
-  Future<void> _addEvent() async {
+  Future<void> _addEvent({String? team}) async {
+    if (_readOnly || _busy) return;
     if (!_match.isLive && !_match.isLivePaused) {
       setState(() => _error = 'Olay eklemek için önce maçı başlat.');
       return;
@@ -145,9 +172,10 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
       builder: (context) => _LiveEventSheet(
         match: _match,
         defaultMinute: _currentMinute,
+        initialTeam: team ?? 'A',
       ),
     );
-    if (event == null || !mounted) return;
+    if (event == null || !mounted || _readOnly || _busy) return;
     final normalizedEvent = event.clientEventId.isEmpty
         ? event.copyWith(
             clientEventId:
@@ -173,7 +201,13 @@ class _LiveMatchDialogState extends State<LiveMatchDialog> {
   }
 
   Future<void> _undoLastEvent() async {
-    if (_match.events.isEmpty) return;
+    if (_readOnly || _busy || _match.events.isEmpty) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Son olay silinsin mi?'),
+      content: Text('${_match.events.last.playerName} • ${_match.events.last.type.label}'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('İptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Geri al'))],
+    ));
+    if (!mounted || confirmed != true || _busy || _readOnly) return;
     final events = [..._match.events];
     final removed = events.removeLast();
     var scoreA = _match.scoreA;
@@ -390,11 +424,20 @@ if (bytes.length > 25 * 1024 * 1024) {
                     ),
                     const SizedBox(height: 12),
                   ],
+                  if (_readOnly) Text(_stale ? 'Bağlantı sorunu • son alınan skor gösteriliyor' : 'İzleyici modu • skor 5 saniyede bir yenilenir'),
+                  if (!_readOnly && !_match.isCompleted) ...[
+                  Row(children: [for (final team in ['A', 'B']) Expanded(child: Padding(
+                    padding: const EdgeInsets.all(4), child: FilledButton.icon(
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                      onPressed: _busy || (!_match.isLive && !_match.isLivePaused) ? null : () => _addEvent(team: team),
+                      icon: const Icon(Icons.sports_soccer), label: Text('Takım $team Gol'),
+                    ),
+                  ))]),
                   Row(
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: _busy ? null : _addEvent,
+                          onPressed: _busy ? null : () => _addEvent(),
                           icon: const Icon(Icons.add_circle_outline),
                           label: const Text('Maç Olayı Ekle'),
                         ),
@@ -409,6 +452,7 @@ if (bytes.length > 25 * 1024 * 1024) {
                       ],
                     ],
                   ),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -424,12 +468,12 @@ if (bytes.length > 25 * 1024 * 1024) {
                   MatchTimeline(
                     match: _match,
                     onVideoTap: _playGoalVideo,
-                    onAddVideo: _attachGoalVideo,
+                    onAddVideo: _readOnly ? null : _attachGoalVideo,
                   ),
                 ],
               ),
             ),
-            if (!_match.isCompleted)
+            if (!_match.isCompleted && !_readOnly)
               Container(
                 padding: const EdgeInsets.fromLTRB(12, 9, 12, 12),
                 decoration: BoxDecoration(
@@ -483,13 +527,13 @@ if (bytes.length > 25 * 1024 * 1024) {
               children: [
                 _clock(statusColor),
                 const SizedBox(height: 10),
-                _liveControls(),
+                if (!_readOnly && !_match.isCompleted) _liveControls(),
               ],
             )
           : Row(
               children: [
                 Expanded(child: _clock(statusColor)),
-                _liveControls(),
+                if (!_readOnly && !_match.isCompleted) _liveControls(),
               ],
             ),
     );
@@ -597,7 +641,7 @@ if (bytes.length > 25 * 1024 * 1024) {
           '$score',
           style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900),
         ),
-        Row(
+        if (!_readOnly && !_match.isCompleted) Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             IconButton(
@@ -622,10 +666,12 @@ if (bytes.length > 25 * 1024 * 1024) {
 class _LiveEventSheet extends StatefulWidget {
   final MatchRecord match;
   final int defaultMinute;
+  final String initialTeam;
 
   const _LiveEventSheet({
     required this.match,
     required this.defaultMinute,
+    required this.initialTeam,
   });
 
   @override
@@ -633,7 +679,7 @@ class _LiveEventSheet extends StatefulWidget {
 }
 
 class _LiveEventSheetState extends State<_LiveEventSheet> {
-  String _team = 'A';
+  late String _team;
   MatchEventType _type = MatchEventType.goal;
   int? _playerId;
   int? _assistId;
@@ -644,6 +690,7 @@ class _LiveEventSheetState extends State<_LiveEventSheet> {
   @override
   void initState() {
     super.initState();
+    _team = widget.initialTeam;
     _minuteController = TextEditingController(text: '${widget.defaultMinute}');
     _noteController = TextEditingController();
   }

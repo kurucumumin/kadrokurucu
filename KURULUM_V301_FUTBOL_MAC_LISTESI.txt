@@ -1,0 +1,19 @@
+KadroKurucu v3.0.1+27 - Futbol Maçlar listesi
+
+1. ZIP dosyalarini mevcut Flutter proje kokune ayni yollarla kopyalayin.
+   Onceki v3.0.1 MVP Admin paketi ve onceki spor guncellemeleri esas alinmistir.
+2. SQL calistirmak gerekmez: mevcut matches.created_at alani okunur.
+3. flutter analyze
+   flutter test test/match_history_page_test.dart
+   flutter test
+   flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+
+Beklenen: Maclar sekmesi ilk acilista en yeni eklenen 5 kaydi gosterir.
+Siralamada katilim durumu oncelik olusturmaz; katilim rozetleri korunur.
+Tum maclari goster / Son 5 maci goster ile liste genisletilebilir.
+Planlanan / Tamamlanan filtreleri once uygulanir, sonra en yeni 5 kayit gosterilir.
+Sekmeye yeniden girildiginde varsayilan gorunum geri gelir.
+Eski yerel kayitlarda createdAt yoksa zaman damgali mac ID'si, o da yoksa playedAt kullanilir.
+Veritabaninda ve istatistiklerde mac silme veya 5 mac ile sinirlama yoktur.
+Basketbol ve voleybol ekranlari degistirilmedi. Surum numarasi degistirilmedi.
+Flutter SDK bu ortamda mevcut olmadigindan analiz, test ve build calistirilmadi.

@@ -1,0 +1,29 @@
+KadroKurucu 2.20.0+26 — Performans ve Güvenlik / ilk paket
+Referans: 2.19.0+25 ve önceki delta paketleri.
+
+- Maç sorgusu 100 üst kayıtlık sayfalara bölündü. Tüm sayfalar okunur;
+  sezon/kariyer hesapları geçmiş maçları kullanmaya devam eder. Bu bir UI
+  lazy-load değildir; ilk yükleme daha hızlı olacak diye garanti verilmez.
+  İç içe olay/katılım kayıtları ayrıca sayfalanmadı. Offset sayfalama eşzamanlı
+  ekleme/silmede tutarlı snapshot garantisi vermez; tekrar yenileme gerekebilir.
+- Sonuç ve MVP güncellemelerinde yalnızca ilgili maç yeniden okunur.
+  Diğer maçlar önbellekte kalır; genel yenileme onları da günceller.
+- Canlı maç bitişinde yalnızca ilgili maç okunur.
+- Açılışta boş görünen buluta otomatik yerel veri aktarımı kaldırıldı.
+  Yerel kayıtların buluta ilk kez taşınması gerekiyorsa yönetici tarafından
+  ayrıca yedekli ve kontrollü veri aktarımı yapılmalıdır.
+- scripts/build_web.ps1 mevcut analyze/test kapılarını korur ve ikon fontunu
+  tam dahil eden --no-tree-shake-icons parametresini kullanır.
+- Dört yeni sayfalama testi; SQL salt okunur RLS/RPC/index envanteri.
+
+Kurulum: ZIP'i mevcut proje köküne aç. SQL migration gerekmez.
+İsteğe bağlı: supabase/checks/check_v220_security.sql dosyasını SQL Editor'da
+çalıştır; sonuçları incele. RLS envanteri tek başına güvenlik testi değildir.
+flutter pub get; flutter analyze; flutter test
+powershell -ExecutionPolicy Bypass -File scripts/build_web.ps1
+
+Test: 100+ maç, aynı tarihli maçlar, MVP oyu, sonuç düzeltme, canlı maç bitişi,
+boş/yetkisiz bulut, geçmiş istatistikler, açık/koyu tema ve ikonlar.
+Flutter SDK ve canlı DB erişimi olmadığından derleme/SQL/test çalıştırılmadı.
+Henüz kapsam dışı: controller bölme, tam RLS rol testleri, eşzamanlı yazma
+kontrolü, offline olay kuyruğu, CI/CD, push bildirimleri, ölçümlü performans.

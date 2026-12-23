@@ -437,6 +437,10 @@ class _NotificationTile extends StatelessWidget {
 
   static IconData _iconFor(String type) => switch (type) {
         'match_created' => Icons.event_available_outlined,
+        'mvp_open' => Icons.how_to_vote_outlined,
+        'mvp_reminder' => Icons.timer_outlined,
+        'mvp_result' => Icons.emoji_events_outlined,
+        'match_reminder' => Icons.alarm_outlined,
         'attendance_reminder' => Icons.how_to_reg_outlined,
         'lineup_ready' => Icons.groups_2_outlined,
         'live_started' => Icons.sensors_outlined,
@@ -457,11 +461,19 @@ class _NotificationTile extends StatelessWidget {
         'lineup_ready' => 'Kadroyu gör',
         'live_started' => 'Canlı maça git',
         'match_completed' => 'Sonucu gör',
+        'mvp_open' => 'Oy ver',
+        'mvp_reminder' => 'Oylamaya git',
+        'mvp_result' => 'MVP sonucunu gör',
+        'match_reminder' => 'Maçı gör',
         _ => 'Maça git',
       };
 
   static Color _accentFor(String type, ColorScheme scheme) => switch (type) {
         'match_created' => const Color(0xFF1565C0),
+        'mvp_open' => const Color(0xFF6A1B9A),
+        'mvp_reminder' => const Color(0xFFF57C00),
+        'mvp_result' => const Color(0xFF9A6700),
+        'match_reminder' => const Color(0xFF1565C0),
         'attendance_reminder' => const Color(0xFFF57C00),
         'lineup_ready' => const Color(0xFF6A1B9A),
         'live_started' => const Color(0xFFC62828),

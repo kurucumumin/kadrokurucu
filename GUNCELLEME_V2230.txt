@@ -1,0 +1,22 @@
+KadroKurucu v2.23.0+30 | Basketbol ve Voleybol ortak ilk sürüm
+Önkoşul: v2.21.1+29 ve apply_v2211_multisport.sql uygulanmış olmalı.
+Bu pakette v2.22.0 ve v2.23.0 ilk kapsamı tek sürümde birleşmiştir. Build 30 kullanıldı.
+
+Yayın sırası: Önce yedek ve ayrı test veritabanı. Flutter pub get / analyze / test.
+Supabase SQL Editor: supabase/checks/apply_v2220_court_sports.sql (transaction; yeni tablo ve politikalar).
+Ardından check_v2220_court_sports.sql. Beklenen court_rls=true, anon_read=false, auth_read=true, auth_truncate=false, anon_action=false, auth_action=true; v2220_guard_sport_rating tgenabled=O; rating_insert=false, rating_update_with_guard=true, identity_update=false. UPDATE rating sütun yetkisi artık true; normal oyuncunun kendi puanını değiştirmesini BEFORE UPDATE trigger engeller. Eski v2211 kontrolünde rating_update=false artık beklenmez.
+Flutter web build: flutter build web --release --no-tree-shake-icons --dart-define-from-file=supabase.dev.json
+
+ESKİ -> YENİ / CANLI TEST (ayrı test hesapları ve test maçları ile):
+1. Basketbol/voleybol sadece spor profili -> maç merkezi; iki dalın maçları birbirinden ve futboldan ayrı.
+2. Organizatör: Oyuncuları yönet / maç oluştur -> kalemle spor profili ve puan kaydet. Normal oyuncu kendi puanını değiştirememeli; başka oyuncunun profilini düzenleyememeli.
+3. Basketbol 3v3 (6 oyuncu), 5v5 (10 oyuncu); voleybol 2v2,4v4,6v6 (4,8,12 oyuncu). Önce her oyuncunun ilgili spor profili olmalı. Puan yoksa dengelemede geçici 3.0. Seçimler eşit ve tekil olmalı. Güç toplamı ve saha önizlemesi görünsün.
+4. Maç adı ver, kadro oluştur, kaydet. Sayfayı yenile: maç listede ve kadro değişmemiş. Maçı başlat.
+5. Basketbol: +1/+2/+3 ve oyuncu seç; toplam ve periyot skoru doğru. Asist, ribaund, blok, top çalma, faul, top kaybı toplam skoru değiştirmemeli. 4. periyotta eşitlikte uzatma; eşitlik yoksa bitir. Periyot geçişi manuel, süre sayacı yok.
+6. Voleybol: en iyi 3 veya 5 set. Normal set 25, son karar seti 15, iki sayı fark. 24-24 -> 25-24 bitmemeli; 26-24 bitmeli. Ace/smaç/blok bir takım sayısı olarak kaydedilmeli, aynı ralliyi ayrıca +1 olarak eklemeyin. 2/3 set kazanınca otomatik tamamlanmalı.
+7. İzleyici hesabı maç detayını açsın: 5 saniyede yenilensin, yazma butonu yok. Girişsiz kullanıcı spor kataloglarını görür ama maç listesine erişmez.
+8. İki organizatör aynı maçı açsın: ilki sayı eklesin, ikincisi eski skorla işlem yapınca COURT_CONFLICT uyarısı ve yenileme. Eski veriyle tekrar otomatik gönderim yok.
+9. Mobil ve masaüstü, açık/koyu tema: turuncu/mavi renk geçişleri, saha çizgileri, takım işaretleri ve isimler. Saha konumları temsili, gerçek voleybol rotasyonu uygulanmadı.
+10. Futbol: eski kadro, maçlar, istatistik, MVP, bildirim, davet sistemi korunmalı.
+
+Sınırlar: İlk işlevsel ortak sürüm; ayrı court_matches tablosu, son 50 maç listesi, maç içi istatistikler. Zamanlanmış maç tarihi, süre/saat, mola, değişiklik/rotasyon, olay geri alma, yeni spor MVP/rozet/sezon/katılım/bildirim, kariyer istatistikleri ve ligler henüz yok. Yeni maç ekranlarında ayrı test hesapları kullanın; tamamlanmış maç düzenleme ve silme UI yok. Yeni sporların RPC'leri SECURITY INVOKER; yetkili staff'a sınırlı doğrudan INSERT/UPDATE yetkileri de verildi, dolayısıyla versiyon kontrolü RPC yolunda geçerlidir. Futbolun eşzamanlı güvenlik açığı ayrı iş. Flutter SDK/Postgres yerel test ortamı olmadığı için derleme ve SQL yürütme doğrulanmadı. SQL kontrolü ve rol testleri gerekli.
