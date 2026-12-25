@@ -1,7 +1,7 @@
 name: kadro_kurucu_app
 description: "KadroKurucu - dengeli halı saha takımları, taktik, maç geçmişi ve oyuncu istatistikleri."
 publish_to: 'none'
-version: 3.1.2+31
+version: 3.1.2+32
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
