@@ -8,6 +8,7 @@ import '../services/storage_service.dart';
 import '../services/supabase_config.dart';
 import '../services/supabase_repository.dart';
 import '../widgets/identity_chooser_dialog.dart';
+import '../widgets/member_presence.dart';
 import 'community_lobby.dart';
 import 'home_shell.dart';
 
@@ -134,6 +135,10 @@ class _CommunitySessionState extends State<_CommunitySession> {
   }
 
   void _theme() {
+    if (!mounted) return;
+    if (_ready && !_controller.isAuthenticated) {
+      setState(() { _ready = false; _failed = true; });
+    }
     if (widget.root.darkMode != _controller.darkMode) {
       widget.root.setDarkMode(_controller.darkMode);
     }
@@ -172,13 +177,13 @@ class _CommunitySessionState extends State<_CommunitySession> {
                       label: const Text('Topluluk açılamadı. Tekrar dene'))
                   : const CircularProgressIndicator()));
     }
-    return AnimatedBuilder(
+    return MemberPresence(controller: _controller, child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) => HomeShell(
               controller: _controller,
               communityName: widget.group.name,
               onSwitch: widget.onExit,
-            ));
+            )));
   }
 }
 

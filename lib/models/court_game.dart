@@ -1,10 +1,13 @@
 import 'sport_type.dart';
 
 class CourtPlayer {
-  const CourtPlayer({required this.id, required this.name, this.position, this.rating});
+  const CourtPlayer({required this.id, required this.name, this.position, this.rating, this.additionalPositions = const []});
   final int id;
   final String name;
   final String? position;
+  final List<String> additionalPositions;
+  List<String> get positions => {if(position != null) position!, ...additionalPositions}.toList();
+  CourtPlayer withPosition(String selected) => CourtPlayer(id: id, name: name, position: selected, rating: rating, additionalPositions: additionalPositions);
   final double? rating;
   double get strength => rating ?? 3.0;
   factory CourtPlayer.fromJson(Map<String, dynamic> json) => CourtPlayer(
@@ -105,6 +108,7 @@ CourtTeams changeCourtPlayer(CourtTeams teams, String team, int outgoing,
   if (swap) {
     if (otherIndex < 0) throw ArgumentError('Oyuncu karşı takımda değil.');
     final old = source[index];
+    if (old.position == null || old.position != other[otherIndex].position) throw ArgumentError('Takımlar arasında mevkiler aynı olmalı.');
     source[index] = other[otherIndex];
     other[otherIndex] = old;
   } else {

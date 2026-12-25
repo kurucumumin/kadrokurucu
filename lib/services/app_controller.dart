@@ -17,10 +17,33 @@ import 'supabase_repository.dart';
 class AppController extends ChangeNotifier {
   final StorageService storage;
   final SupabaseRepository? remoteRepository;
+  final bool communityLobbyOnly;
+  bool _communityClosed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_communityClosed) super.notifyListeners();
+  }
+
+  void closeCommunity() {
+    if (_communityClosed) return;
+    _communityClosed = true;
+    remoteRepository?.closeScope();
+    players = [];
+    matches = [];
+    notifications = [];
+    appUsers = [];
+    myMvpVotes = {};
+    appUser = null;
+    selectedPlayerId = null;
+    preferredPlayerId = null;
+    super.dispose();
+  }
 
   AppController(
     this.storage, {
     this.remoteRepository,
+    this.communityLobbyOnly = false,
   });
 
   List<Player> players = [];
@@ -73,6 +96,11 @@ class AppController extends ChangeNotifier {
   /// Loads the last known device state synchronously so the first frame does
   /// not wait for Supabase/network requests.
   void loadCachedState() {
+    darkMode = storage.loadDarkMode();
+    if (communityLobbyOnly) {
+      initialCloudSyncComplete = true;
+      return;
+    }
     final localPlayers = storage.loadPlayers();
     final localMatches = storage.loadMatches()
       ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
@@ -99,7 +127,7 @@ class AppController extends ChangeNotifier {
   /// latency.
   Future<void> syncInitialRemote() async {
     final repository = remoteRepository;
-    if (repository == null) {
+    if (repository == null || communityLobbyOnly || _communityClosed) {
       initialCloudSyncComplete = true;
       notifyListeners();
       return;
@@ -110,11 +138,32 @@ class AppController extends ChangeNotifier {
     final localPlayers = List<Player>.from(players);
 
     try {
-      final (remotePlayers,remoteMatches,remoteAppUser,remoteMvpVotes,remoteNotifications) =
-          await (repository.fetchPlayers(), repository.fetchMatches(),
-            repository.fetchCurrentAppUser(), repository.fetchMyMvpVotes(),
-            repository.fetchNotifications()).wait;
-      if (remoteAppUser == null) throw StateError('Üyelik doğrulanamadı.');
+      final remoteAppUser = await repository.fetchCurrentAppUser();
+      if (_communityClosed) return;
+      if (repository.communityId != null && remoteAppUser == null) {
+        appUser = null;
+        appUsers = [];
+        players = [];
+        matches = [];
+        notifications = [];
+        myMvpVotes = {};
+        throw StateError('Topluluk üyeliği doğrulanamadı.');
+      }
+      final data = await Future.wait<Object>([
+        repository.fetchPlayers(),
+        repository.fetchMatches(),
+        repository.hasAuthenticatedUser
+            ? repository.fetchMyMvpVotes()
+            : Future<Map<String, int>>.value(const {}),
+        repository.hasAuthenticatedUser
+            ? repository.fetchNotifications()
+            : Future<List<AppNotification>>.value(const []),
+      ]);
+      if (_communityClosed) return;
+      final remotePlayers = data[0] as List<Player>;
+      final remoteMatches = data[1] as List<MatchRecord>;
+      final remoteMvpVotes = data[2] as Map<String, int>;
+      final remoteNotifications = data[3] as List<AppNotification>;
 
       // Never infer permission to restore local data from an empty RLS result.
       // Cloud restoration must be a separate, explicit administrative action.
@@ -125,7 +174,7 @@ class AppController extends ChangeNotifier {
       myMvpVotes = remoteMvpVotes;
       notifications = remoteNotifications;
       selectedPlayerId = appUser?.playerId;
-      identityChosenThisSession = true;
+      identityChosenThisSession = appUser != null;
       remoteConnected = true;
       syncError = null;
 
@@ -134,7 +183,9 @@ class AppController extends ChangeNotifier {
       appUsers = appUser?.role == UserRole.admin
           ? await repository.fetchAppUsers()
           : [];
+      if (_communityClosed) return;
       await _restartNotificationSubscription();
+      if (_communityClosed) return;
 
       await Future.wait([
         storage.savePlayers(players),
@@ -147,23 +198,46 @@ class AppController extends ChangeNotifier {
     } finally {
       initialCloudSyncInProgress = false;
       initialCloudSyncComplete = true;
-      _recalculateLocalId();
-      _validateCurrentIdentity();
-      notifyListeners();
+      if (!_communityClosed) {
+        _recalculateLocalId();
+        _validateCurrentIdentity();
+        notifyListeners();
+      }
     }
   }
 
   Future<void> refreshFromRemote() async {
     final repository = remoteRepository;
-    if (repository == null) return;
+    if (repository == null || communityLobbyOnly || _communityClosed) return;
 
     final localPlayers = players;
     try {
-      final (remotePlayers,remoteMatches,remoteAppUser,remoteMvpVotes,remoteNotifications) =
-          await (repository.fetchPlayers(), repository.fetchMatches(),
-            repository.fetchCurrentAppUser(), repository.fetchMyMvpVotes(),
-            repository.fetchNotifications()).wait;
-      if (remoteAppUser == null) throw StateError('Üyelik doğrulanamadı.');
+      final remoteAppUser = await repository.fetchCurrentAppUser();
+      if (_communityClosed) return;
+      if (repository.communityId != null && remoteAppUser == null) {
+        appUser = null;
+        appUsers = [];
+        players = [];
+        matches = [];
+        notifications = [];
+        myMvpVotes = {};
+        throw StateError('Topluluk üyeliği doğrulanamadı.');
+      }
+      final data = await Future.wait<Object>([
+        repository.fetchPlayers(),
+        repository.fetchMatches(),
+        repository.hasAuthenticatedUser
+            ? repository.fetchMyMvpVotes()
+            : Future<Map<String, int>>.value(const {}),
+        repository.hasAuthenticatedUser
+            ? repository.fetchNotifications()
+            : Future<List<AppNotification>>.value(const []),
+      ]);
+      if (_communityClosed) return;
+      final remotePlayers = data[0] as List<Player>;
+      final remoteMatches = data[1] as List<MatchRecord>;
+      final remoteMvpVotes = data[2] as Map<String, int>;
+      final remoteNotifications = data[3] as List<AppNotification>;
 
       players = _mergeAvailability(remotePlayers, localPlayers);
       matches = remoteMatches
@@ -174,7 +248,9 @@ class AppController extends ChangeNotifier {
       appUsers = appUser?.role == UserRole.admin
           ? await repository.fetchAppUsers()
           : [];
+      if (_communityClosed) return;
       await _restartNotificationSubscription();
+      if (_communityClosed) return;
       selectedPlayerId = appUser?.playerId;
       remoteConnected = true;
       syncError = null;
@@ -252,7 +328,7 @@ class AppController extends ChangeNotifier {
     // enabled, the account can be created but there is no session yet.
     if (response.session == null) return false;
 
-    if (repository.communityId != null) await _syncAuthenticatedIdentity();
+    await _syncAuthenticatedIdentity();
     return true;
   }
 
@@ -269,7 +345,7 @@ class AppController extends ChangeNotifier {
       email: email,
       password: password,
     );
-    if (repository.communityId != null) await _syncAuthenticatedIdentity();
+    await _syncAuthenticatedIdentity();
   }
 
   Future<void> _syncAuthenticatedIdentity() async {
@@ -278,6 +354,13 @@ class AppController extends ChangeNotifier {
       throw StateError('Oturum açılamadı.');
     }
 
+    if (communityLobbyOnly) {
+      // The Auth event opens the lobby. Roles and player IDs are only
+      // established after selecting a community, never from global app_users.
+      identityChosenThisSession = true;
+      notifyListeners();
+      return;
+    }
     appUser = await repository.fetchCurrentAppUser();
     if (appUser == null) {
       // The database trigger that creates app_users runs in the same auth
@@ -407,6 +490,7 @@ class AppController extends ChangeNotifier {
     required Position position,
     required double rating,
     bool available = false,
+    List<Position> additionalPositions = const [],
   }) async {
     if (cloudEnabled && !canManagePlayers) {
       throw StateError('Oyuncu eklemek için organizatör yetkisi gerekli.');
@@ -418,6 +502,7 @@ class AppController extends ChangeNotifier {
         final saved = await repository.addPlayer(
           name: name,
           position: position,
+          additionalPositions: additionalPositions,
           rating: rating,
         );
         player = saved.copyWith(isAvailableThisWeek: available);
@@ -432,6 +517,7 @@ class AppController extends ChangeNotifier {
           authUserId: existing?.authUserId,
           name: name.trim(),
           position: position,
+          additionalPositions: additionalPositions,
           rating: rating,
           isAvailableThisWeek: available,
         );
@@ -530,17 +616,11 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _closed = false;
-  void closeCommunity() {
-    _closed = true;
-    remoteRepository?.unsubscribeNotifications();
-  }
-
   Future<void> _restartNotificationSubscription() async {
-    if (_closed) return;
     final repository = remoteRepository;
-    if (repository == null) return;
+    if (repository == null || _communityClosed) return;
     await repository.subscribeNotifications((notification) {
+      if (_communityClosed) return;
       if (notifications.any((item) => item.id == notification.id)) return;
       notifications = [notification, ...notifications]
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -639,6 +719,44 @@ class AppController extends ChangeNotifier {
       _mergeRefreshedMatch(matchId, await repository.fetchMatches(matchId: matchId));
     } else {
       matches = matches.map((m) => m.id == matchId ? updated : m).toList();
+    }
+    await storage.saveMatches(matches);
+    notifyListeners();
+  }
+
+  Future<void> savePlannedLayout(MatchRecord before, TeamResult result) async {
+    if (!canManageMatches) throw StateError('Organizatör yetkisi gerekli.');
+    final current = matches.firstWhere((m) => m.id == before.id);
+    if (!canRearrangeFootballMatch(current) ||
+        !sameFootballLayout(current, before)) {
+      throw StateError('Maç değişmiş veya başlamış. Lütfen yenileyin.');
+    }
+    final updated = current.copyWith(teamASlots: result.teamASlots,
+        teamBSlots: result.teamBSlots, balancePercent: result.balancePercent);
+    if (!validFootballLayoutChange(current, updated)) {
+      throw StateError('Takımlar arasında yalnızca aynı mevkiler değiştirilebilir.');
+    }
+    final repository = remoteRepository;
+    if (repository != null) {
+      await repository.savePlannedLayout(before, updated);
+      _mergeRefreshedMatch(before.id, await repository.fetchMatches(matchId: before.id));
+    } else {
+      matches = matches.map((m) => m.id == before.id ? updated : m).toList();
+    }
+    await storage.saveMatches(matches);
+    notifyListeners();
+  }
+
+  Future<void> renameMatch(String id, String title) async {
+    if (!canManageMatches) throw StateError('Organizatör yetkisi gerekli.');
+    final clean = title.trim();
+    if (clean.isEmpty || clean.length > 120) throw ArgumentError('Maç adı 1–120 karakter olmalı.');
+    final repository = remoteRepository;
+    if (repository != null) {
+      await repository.renameMatch(id, clean);
+      _mergeRefreshedMatch(id, await repository.fetchMatches(matchId: id));
+    } else {
+      matches = matches.map((m) => m.id == id ? m.copyWith(title: clean) : m).toList();
     }
     await storage.saveMatches(matches);
     notifyListeners();

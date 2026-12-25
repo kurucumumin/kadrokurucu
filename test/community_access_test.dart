@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kadro_kurucu_app/screens/access_gate.dart';
 import 'package:kadro_kurucu_app/screens/community_lobby.dart';
 import 'package:kadro_kurucu_app/services/storage_service.dart';
+import 'package:kadro_kurucu_app/services/app_controller.dart';
+import 'package:kadro_kurucu_app/models/user_role.dart';
 import 'package:kadro_kurucu_app/services/supabase_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +18,17 @@ const profile = {
 class FakePortal implements SupabaseRepository {
   final calls = <String>[];
   bool pending = false;
+  String? groupId;
+  @override
+  String? get communityId => groupId;
+  @override
+  Future<AppUser?> fetchCurrentAppUser() async {
+    calls.add('membership');
+    return null;
+  }
+  @override
+  void closeScope() { calls.add('close'); }
+
   bool approved = false;
   bool admin = false;
   @override
@@ -60,6 +73,39 @@ class FakePortal implements SupabaseRepository {
 }
 
 void main() {
+  test('Lobby never reads private cached or remote club data', () async {
+    SharedPreferences.setMockInitialValues({
+      'kadrokurucu_last_selected_player_v1': 99,
+      'kadrokurucu_dark_mode_v1': true,
+    });
+    final api = FakePortal();
+    final c = AppController(StorageService(await SharedPreferences.getInstance()),
+      remoteRepository: api, communityLobbyOnly: true);
+    await c.load();
+    expect(c.darkMode, isTrue);
+    expect(c.preferredPlayerId, isNull);
+    expect(c.players, isEmpty);
+    expect(c.matches, isEmpty);
+    expect(api.calls, isEmpty);
+    c.dispose();
+  });
+
+  test('Without verified membership no other club requests are sent', () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = FakePortal()..groupId = 'group';
+    final c = AppController(
+      StorageService(await SharedPreferences.getInstance(), scope: 'user:group'),
+      remoteRepository: api);
+    await c.load();
+    expect(c.remoteConnected, isFalse);
+    expect(c.isAuthenticated, isFalse);
+    expect(c.syncError, contains('Topluluk üyeliği'));
+    expect(api.calls, ['membership']);
+    c.closeCommunity();
+    expect(api.calls, ['membership', 'close']);
+  });
+
+
   testWidgets('Admin sees a request and approves it from a narrow screen',
       (tester) async {
     final api = FakePortal()..admin = true;

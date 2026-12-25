@@ -11,7 +11,7 @@ class CourtGameRepository {
     for (var offset = 0;; offset += 100) {
       final rows = await client
           .from('player_sports')
-          .select('player_id,position_code,rating')
+          .select('player_id,position_code,rating,additional_positions')
           .eq('sport_code', sport.name)
           .order('player_id')
           .range(offset, offset + 99);
@@ -33,6 +33,7 @@ class CourtGameRepository {
             name: r['name'] as String,
             position: profile?['position_code'] as String?,
             rating: (profile?['rating'] as num?)?.toDouble(),
+            additionalPositions: (profile?['additional_positions'] as List?)?.whereType<String>().toList() ?? const [],
           ),
         );
       }
@@ -42,22 +43,22 @@ class CourtGameRepository {
     return result;
   }
 
-  Future<void> saveProfile(SportType sport, CourtPlayer player, String position, double? rating) async {
+  Future<void> saveProfile(SportType sport, CourtPlayer player, String position, double? rating, {List<String> additionalPositions = const []}) async {
     if (player.position == null) {
       await client.from('player_sports').insert({'player_id': player.id, 'sport_code': sport.name, 'position_code': position});
     }
     await client
         .from('player_sports')
-        .update({'position_code': position, 'rating': rating})
+        .update({'position_code': position, 'rating': rating, 'additional_positions': additionalPositions.where((p) => p != position).toSet().toList()})
         .eq('player_id', player.id)
         .eq('sport_code', sport.name)
         .select('player_id')
         .single();
   }
 
-  Future<void> addPlayer(SportType sport, String name, String position, double? rating, {int? existingId}) async {
-    await client.rpc('add_court_player_v301', params: {'p_sport': sport.name,
-      'p_name': name.trim(), 'p_position': position, 'p_rating': rating, 'p_existing_id': existingId});
+  Future<void> addPlayer(SportType sport, String name, String position, double? rating, {int? existingId, List<String> additionalPositions = const []}) async {
+    await client.rpc('add_court_player_v312', params: {'p_sport': sport.name,
+      'p_name': name.trim(), 'p_position': position, 'p_rating': rating, 'p_existing_id': existingId, 'p_extra': additionalPositions.where((p) => p != position).toSet().toList()});
   }
 
   Future<void> removeProfile(SportType sport, int playerId) async {
@@ -70,14 +71,19 @@ class CourtGameRepository {
   Future<Map<String, dynamic>> match(String id) async => await client.from('court_matches').select().eq('id', id).single();
 
   Future<String> create(SportType sport, String title, int size, CourtTeams teams, int bestOf) async =>
-      (await client.rpc('create_court_match_v2220', params: {
+      (await client.rpc('create_court_match_v312', params: {
         'p_sport': sport.name,
         'p_title': title,
         'p_size': size,
         'p_a': teams.a.map((p) => p.id).toList(),
         'p_b': teams.b.map((p) => p.id).toList(),
         'p_best_of': bestOf,
+        'p_positions': {for (final p in [...teams.a, ...teams.b]) p.id.toString(): p.position},
       })) as String;
+
+  Future<void> rename(String id, int revision, String title) async {
+    await client.rpc('rename_court_match_v312', params: {'p_id': id, 'p_revision': revision, 'p_title': title});
+  }
 
   Future<void> action(
     String id,

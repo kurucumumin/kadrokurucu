@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -33,11 +34,14 @@ Future<void> main() async {
   final controller = AppController(
     StorageService(preferences),
     remoteRepository: remoteRepository,
+    communityLobbyOnly: true,
   );
-  // Never restore an unscoped roster before identity and membership checks.
-  controller.darkMode = controller.storage.loadDarkMode();
-  controller.syncError = startupCloudError;
+  // Load theme only; private data is loaded after a community is chosen.
+  controller.loadCachedState();
+  if (startupCloudError != null) controller.syncError = startupCloudError;
+
   runApp(KadroKurucuApp(controller: controller));
+
 }
 
 class KadroKurucuApp extends StatefulWidget {
@@ -88,6 +92,9 @@ class _KadroKurucuAppState extends State<KadroKurucuApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'KadroKurucu',
+      locale: const Locale('tr', 'TR'),
+      supportedLocales: const [Locale('tr', 'TR'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

@@ -4,14 +4,15 @@ import 'dart:ui' as ui;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const skillLabels = <String, String>{
-  'pace': 'Hız', 'passing': 'Pas', 'shooting': 'Şut',
+  'pace': 'Hız', 'passing': 'Pas', 'shooting': 'Şut', 'finishing': 'Bitiricilik',
   'physical': 'Fizik', 'defending': 'Savunma', 'technique': 'Teknik',
 };
 
 class PlayerProfileRepository {
   final SupabaseClient client;
-  final String _userId;
-  PlayerProfileRepository(this.client, this._userId);
+  final String? accountId;
+  PlayerProfileRepository(this.client, {required this.accountId});
+  String get _userId => accountId ?? (throw StateError('Giriş gerekli.'));
 
   Future<Map<String, dynamic>> biography(int playerId) async =>
     await client.from('player_bio_v311').select('birth_place,height_cm,weight_kg,preferred_foot').eq('player_id', playerId).maybeSingle() ?? {};

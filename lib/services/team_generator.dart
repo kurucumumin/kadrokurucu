@@ -74,6 +74,17 @@ class TeamResult {
     return (totalBalance * .58 + roleBalance * .42).clamp(0, 100).toDouble();
   }
 
+  TeamResult swapBetweenTeams(String slotA, String slotB) {
+    final a = teamASlots[slotA], b = teamBSlots[slotB];
+    if (a == null || b == null || a.position != b.position) {
+      throw ArgumentError('Takımlar arasında sadece aynı mevkideki oyuncular değiştirilebilir.');
+    }
+    return TeamResult(formation: formation,
+      teamASlots: {...teamASlots, slotA: b},
+      teamBSlots: {...teamBSlots, slotB: a},
+      balancingRatings: balancingRatings);
+  }
+
   TeamResult swapWithinTeam(TeamSide side, String firstSlotId, String secondSlotId) {
     if (firstSlotId == secondSlotId) return this;
     final source = slotsFor(side);
@@ -297,4 +308,32 @@ MatchRecord replacePlannedFootballPlayer(MatchRecord match, int outgoing, Player
     ..[incoming.id] = AttendanceStatus.going;
   return match.copyWith(teamASlots: a, teamBSlots: b,
       attendanceByPlayerId: attendance, balancePercent: balance);
+}
+
+bool canRearrangeFootballMatch(MatchRecord m) =>
+    !m.isCompleted && m.liveStatus == MatchLiveStatus.notStarted &&
+    m.liveStartedAt == null && m.liveElapsedSeconds == 0 &&
+    m.events.isEmpty && m.scoreA == 0 && m.scoreB == 0 &&
+    m.goalsByPlayerId.values.every((n) => n == 0);
+
+bool sameFootballLayout(MatchRecord a, MatchRecord b) {
+  bool same(Map<String,Player> x, Map<String,Player> y) =>
+      x.length == y.length && x.entries.every((e) =>
+        y[e.key]?.id == e.value.id && y[e.key]?.position == e.value.position);
+  return same(a.teamASlots,b.teamASlots) && same(a.teamBSlots,b.teamBSlots);
+}
+
+/// Keep every original slot and player, and preserve each team's exact
+/// position distribution. Within-team position swaps remain supported.
+bool validFootballLayoutChange(MatchRecord before, MatchRecord after) {
+  final original = {for(final p in before.allPlayers) p.id:p.position};
+  final next = after.allPlayers;
+  if (original.length != before.allPlayers.length || next.length != original.length ||
+      next.map((p)=>p.id).toSet().length != original.length ||
+      next.any((p)=>original[p.id] != p.position)) return false;
+  bool valid(Map<String,Player> a, Map<String,Player> b) =>
+      a.length == b.length && a.keys.every(b.containsKey) &&
+      Position.values.every((pos)=>a.values.where((p)=>p.position==pos).length ==
+          b.values.where((p)=>p.position==pos).length);
+  return valid(before.teamASlots,after.teamASlots) && valid(before.teamBSlots,after.teamBSlots);
 }

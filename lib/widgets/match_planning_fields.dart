@@ -39,7 +39,7 @@ class MatchAtmosphereFields extends StatelessWidget {
       SizedBox(width: 190, child: DropdownButtonFormField<int>(
         key: ValueKey(temperature), value: temperature ?? -999, isExpanded: true,
         decoration: const InputDecoration(labelText: 'Sıcaklık', prefixIcon: Icon(Icons.thermostat_outlined)),
-        items: [const DropdownMenuItem(value: -999, child: Text('Belirtilmedi')), for (int i=-50; i<=60; i++) DropdownMenuItem(value:i, child: Text('$i °C'))],
+        items: [const DropdownMenuItem(value: -999, child: Text('Belirtilmedi')), for (int i=0; i<=60; i++) DropdownMenuItem(value:i, child: Text('$i °C')), for (int i=-1; i>=-50; i--) DropdownMenuItem(value:i, child: Text('$i °C'))],
         onChanged: (v) => onTemperature(v == -999 ? null : v),
       )),
     ]),

@@ -1,19 +1,80 @@
 <!doctype html>
 <html lang="tr">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#103a30">
   <title>KadroKurucu Hesap Silme</title>
-  <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:auto;padding:28px 20px;line-height:1.65;color:#172019}h1,h2{color:#1b5e20}a.button{display:inline-block;background:#1b5e20;color:#fff;padding:13px 18px;border-radius:12px;text-decoration:none;font-weight:700}.box{background:#f5f8f2;border:1px solid #dce8d9;border-radius:16px;padding:16px}</style>
+  <meta name="description" content="KadroKurucu hesabınızı ve bağlı verilerinizi uygulama içinden silin veya e-posta ile silme talebi gönderin.">
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #20352e; background: #f6f8f4; font: 1rem/1.65 system-ui, sans-serif; overflow-wrap: anywhere }
+    header { background: #103a30; color: white }
+    .wrap, main { max-width: 50rem; margin: auto; padding: 1.6rem clamp(1rem, 5vw, 2.5rem) }
+    .brand { display: flex; align-items: center; gap: .65rem; font-size: 1.1rem; font-weight: 700 }
+    svg { color: #b4e989; flex: none }
+    h1, h2 { line-height: 1.2; letter-spacing: -.025em }
+    h1 { font-size: clamp(1.85rem, 5vw, 2.55rem); margin: 1.25rem 0 .6rem }
+    h2 { font-size: 1.35rem; margin: 0 0 .9rem; color: #103a30 }
+    p { margin: .7rem 0 }
+    header p { color: #d9ece3; margin: 0 }
+    a { color: #09613f; text-underline-offset: .2em; font-weight: 600 }
+    a:focus-visible { outline: 3px solid #ae5700; outline-offset: .25rem }
+    nav { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; font-size: .95rem }
+    section { padding: 1.6rem 0; border-bottom: 1px solid #d1dfd5 }
+    section > :last-child { margin-bottom: 0 }
+    .notice { padding: 1rem 1.15rem; background: #e5f2e4; border-left: .25rem solid #29764b; border-radius: .25rem .8rem .8rem .25rem }
+    .action { display: inline-block; padding: .75rem 1.1rem; border-radius: .65rem; background: #125c40; color: white; text-decoration: none }
+    ol { padding-left: 1.4rem }
+    li { padding: .25rem 0 .25rem .3rem }
+    footer { padding: 1.25rem 0; font-size: .94rem }
+    @media print { body, header, header p { background: white; color: black } nav, footer { display: none } h2 { break-after: avoid } }
+  </style>
 </head>
 <body>
-<h1>KadroKurucu hesabını sil</h1>
-<p>KadroKurucu hesabınızı ve hesabınıza bağlı kişisel verileri silmek için iki yöntem vardır.</p>
-<h2>1. Uygulama içinden</h2>
-<p><strong>Hesap → Hesap ve Ayarlar → Hesabı Sil</strong> yolunu izleyin. İki aşamalı onaydan sonra hesap kalıcı olarak silinir.</p>
-<h2>2. Uygulamaya erişemiyorsanız</h2>
-<p>Hesabınızda kullandığınız e-posta adresinden aşağıdaki adrese “KadroKurucu hesap silme talebi” konulu bir e-posta gönderin. Talebin hesabın sahibi tarafından yapıldığını doğrulamak için yalnızca gerekli bilgiler istenir.</p>
-<p><a class="button" href="mailto:support@kadrokurucu.com?subject=KadroKurucu%20hesap%20silme%20talebi">Silme talebi gönder</a></p>
-<div class="box"><p>Silme işlemi hesabınıza bağlı kimlik ve kişisel verileri kaldırır. Ortak maç skorları gibi diğer oyuncuların geçmişini etkileyen kayıtlar hesap kimliğinden ayrıştırılmış şekilde korunabilir.</p></div>
-<p><a href="/privacy.html">Gizlilik Politikası</a></p>
+  <header id="bas">
+    <div class="wrap">
+      <div class="brand">
+        <svg aria-hidden="true" width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="1" y="2" width="32" height="24" rx="4"/><path d="M17 2v24M1 9h5v10H1m32-10h-5v10h5"/><circle cx="17" cy="14" r="4.5"/>
+        </svg>
+        KadroKurucu
+      </div>
+      <h1>Hesap Silme</h1>
+      <p>Son güncelleme <time datetime="2026-12-23">23 Aralık 2026</time> · Web, Android ve iOS</p>
+    </div>
+  </header>
+  <main>
+    <nav aria-label="Sayfa içeriği">
+      <a href="#eposta">E-postayla talep</a>
+      <a href="#uygulama">Uygulama içinden silme</a>
+      <a href="#sonuc">Neler silinir?</a>
+    </nav>
+    <section id="eposta">
+      <h2>Uygulamayı yüklemeden silme talebi gönderin</h2>
+      <p>KadroKurucu hesabınızda kullandığınız e-posta adresinden <a href="mailto:support@kadrokurucu.com">support@kadrokurucu.com</a> adresine yazın. Konuya “KadroKurucu hesap silme talebi” yazmanız ve hesabınızla ilişkili verilerin silinmesini istediğinizi belirtmeniz yeterlidir.</p>
+      <p><a class="action" href="mailto:support@kadrokurucu.com?subject=KadroKurucu%20hesap%20silme%20talebi&amp;body=KadroKurucu%20hesab%C4%B1m%C4%B1n%20ve%20ili%C5%9Fkili%20verilerimin%20silinmesini%20istiyorum.">E-posta taslağını aç</a></p>
+      <p>E-postayı kendiniz gönderin. Hesabın size ait olduğunu doğrulamak için ek bilgi isteyebiliriz. Kayıtlı adresinize erişiminiz yoksa bunu mesajınızda belirtin. <strong>Parolanızı veya doğrulama kodunuzu göndermeyin.</strong></p>
+    </section>
+    <section id="uygulama">
+      <h2>Uygulama içinden silin</h2>
+      <p class="notice">Hesabı silmek kalıcıdır ve tüm topluluklarınızı etkiler. Bir topluluğun tek yöneticisiyseniz grubun yönetiminin devamı için önce başka bir yönetici atayın.</p>
+      <ol>
+        <li>3.2.0’da <strong>Profilim</strong> veya <strong>Topluluklar</strong> ekranında üç nokta menüsünden <strong>Hesabı sil</strong> seçeneğini açın. Bir topluluğa katılmanız gerekmez.</li>
+        <li>Uyarıyı okuyup <strong>Devam Et</strong> seçeneğine dokunun.</li>
+        <li>Son onay kutusuna <strong>SİL</strong> yazın ve <strong>Hesabı Sil</strong> düğmesine dokunun.</li>
+      </ol>
+      <p>Grup içinden hesap simgesine dokunup <strong>Profil ve Ayarlar → Hesabımı kalıcı olarak sil</strong> yolunu da kullanabilirsiniz. Eski sürümlerde bu seçenek <strong>Hesap ve Ayarlar</strong> menüsünde olabilir. Silme işlemi tamamlanmazsa <a href="#eposta">e-posta ile talep gönderin</a>.</p>
+    </section>
+    <section id="sonuc">
+      <h2>Hesabınız silindiğinde ne olur?</h2>
+      <p><strong>Silinen bilgiler.</strong> Giriş hesabınız ve hesabınıza bağlı profil bilgileriniz kaldırılır. 3.2.0’da bu işlem topluluk üyeliklerini, bekleyen başvuruları, bağlı oyuncu kayıtlarını, bu profillerdeki fotoğraf ve biyografileri ve hesabınızdan yüklediğiniz gol videolarını da kapsar.</p>
+      <p><strong>Ortak kayıtlar.</strong> Skorlar, kadrolar ve maç olayları istatistiklerin bütünlüğü için maç geçmişi korunduğu sürece kalabilir. 3.2.0’da bağlı oyuncunun adı bu kayıtlardan kaldırılır veya “Silinmiş Oyuncu” olarak değiştirilir. Hesap silme işlemi topluluğun tamamını silmez.</p>
+      <p><strong>Ayrı değerlendirme gerekebilen kayıtlar.</strong> Bir başkasının yüklediği görüntü, hesabınıza bağlanmamış bir oyuncu kaydı veya kasa açıklamasında geçen adınız için topluluk adını ve ilgili kaydı e-postada belirtin. Bunu hesabınız olmadan da yapabilirsiniz.</p>
+      <p>Teknik kayıtlar ve yedekler hizmet sağlayıcının saklama döngüsü boyunca kalabilir. Cihazınızdaki önbelleği temizlemek için uygulama veya site verilerini silin. Uygulamayı kaldırmak tek başına hesabınızı silmez.</p>
+      <p><a href="privacy.html#saklama">KadroKurucu Gizlilik Politikası ve saklama bilgileri</a></p>
+    </section>
+    <footer><a href="#bas">Sayfanın başına dön ↑</a></footer>
+  </main>
 </body>
 </html>

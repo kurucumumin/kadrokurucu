@@ -20,18 +20,34 @@ class SupabaseRepository {
 
   final SupabaseClient _session;
   final String? communityId;
+  final String? _accountId;
+  bool _closed = false;
 
   SupabaseRepository(this.client, {SupabaseClient? session, this.communityId})
-      : _session = session ?? client;
+      : _session = session ?? client,
+        _accountId = communityId == null ? null : (session ?? client).auth.currentUser?.id;
 
-  Future<Map<String, dynamic>> portal(String op, [Map<String, dynamic> args = const {}]) async {
-    final data = await client.rpc('community_portal_v320', params: {'op': op, 'args': args});
-    return Map<String, dynamic>.from(data as Map);
+  User? get _currentUser {
+    if (_closed) return null;
+    final user = _session.auth.currentUser;
+    if (communityId != null && user?.id != _accountId) return null;
+    return user;
   }
 
-  bool get hasAuthenticatedUser => _session.auth.currentUser != null;
-  String? get currentUserId => _session.auth.currentUser?.id;
-  String? get currentUserEmail => _session.auth.currentUser?.email;
+  Future<Map<String, dynamic>> portal(String op, [Map<String, dynamic> args = const {}]) async {
+    final result = await client.rpc('community_portal_v320', params: {'op': op, 'args': args});
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  void closeScope() {
+    _closed = true;
+    // The scoped client is disposed by AccessGate, which removes its channels.
+    _notificationChannel = null;
+  }
+
+  bool get hasAuthenticatedUser => _currentUser != null;
+  String? get currentUserId => _currentUser?.id;
+  String? get currentUserEmail => _currentUser?.email;
 
   Stream<AuthState> get authChanges => _session.auth.onAuthStateChange;
 
@@ -128,32 +144,45 @@ class SupabaseRepository {
         .eq('blocked_user_id', blockedUserId);
   }
 
+  AppUser _memberFromRow(Map<String, dynamic> row) => AppUser(
+    userId: row['user_id'].toString(),
+    email: row['user_id'] == currentUserId ? currentUserEmail ?? '' : '',
+    role: userRoleFromDb(row['role']?.toString()),
+    playerId: (row['player_id'] as num?)?.toInt(),
+    isOwner: row['owner'] == true,
+    displayName: row['display_name']?.toString(),
+  );
+
   Future<AppUser?> fetchCurrentAppUser() async {
     final id = currentUserId;
     if (id == null || communityId == null) return null;
-    return (await fetchAppUsers()).where((member) => member.userId == id).firstOrNull;
+    final result = await portal('members');
+    for (final item in (result['members'] as List? ?? const [])) {
+      final row = Map<String, dynamic>.from(item as Map);
+      if (row['user_id'] == id) return _memberFromRow(row);
+    }
+    return null;
   }
 
   Future<List<AppUser>> fetchAppUsers() async {
-    final data = await portal('members');
-    return (data['members'] as List).map((row) => AppUser(
-      userId: row['user_id'] as String,
-      email: row['user_id'] == currentUserId ? currentUserEmail ?? '' : '',
-      displayName: row['display_name'] as String?,
-      isOwner: row['owner'] == true,
-      role: userRoleFromDb(row['role'] as String),
-      playerId: (row['player_id'] as num?)?.toInt(),
-    )).toList();
+    if (communityId == null || !hasAuthenticatedUser) return const [];
+    final result = await portal('members');
+    return (result['members'] as List? ?? const [])
+        .map((item) => _memberFromRow(Map<String, dynamic>.from(item as Map)))
+        .toList()
+      ..sort((a, b) => (a.displayName ?? a.userId).compareTo(b.displayName ?? b.userId));
   }
 
   Future<void> setUserRole(String userId, UserRole role) async {
-    await portal('role', {'group_id': communityId, 'user_id': userId, 'role': role.dbValue});
+    final group = communityId;
+    if (group == null) throw StateError('Topluluk seçilmeli.');
+    await portal('role', {'group_id': group, 'user_id': userId, 'role': role.dbValue});
   }
 
   Future<List<Player>> fetchPlayers() async {
     return readAllPages<Player>((offset, end) async {
       final rows = await client.from('players')
-          .select('id,name,position,rating,auth_user_id,football_enabled')
+          .select('id,name,position,rating,auth_user_id,football_enabled,additional_positions')
           .order('name').order('id').range(offset, end);
       return rows.map<Player>(_playerFromRow).toList();
     }, keyOf: (player) => player.id);
@@ -163,9 +192,11 @@ class SupabaseRepository {
     required String name,
     required Position position,
     required double rating,
+    List<Position> additionalPositions = const [],
   }) async {
-    final row = await client.rpc('add_football_player_v301', params: {
+    final row = await client.rpc('add_football_player_v312', params: {
       'p_name': name.trim(), 'p_position': position.name, 'p_rating': rating,
+      'p_extra': additionalPositions.where((p) => p != position).toSet().map((p) => p.name).toList(),
     }).single();
 
     return _playerFromRow(row);
@@ -177,10 +208,11 @@ class SupabaseRepository {
         .update({
           'name': player.name.trim(),
           'position': player.position.name,
+          'additional_positions': player.positions.where((p) => p != player.position).map((p) => p.name).toList(),
           'rating': player.rating,
         })
         .eq('id', player.id)
-        .select('id,name,position,rating,auth_user_id,football_enabled')
+        .select('id,name,position,rating,auth_user_id,football_enabled,additional_positions')
         .single();
 
     return _playerFromRow(row);
@@ -359,6 +391,30 @@ class SupabaseRepository {
     });
   }
 
+  Future<void> savePlannedLayout(MatchRecord before, MatchRecord after) async {
+    Map<String,int> slots(MatchRecord match) => {
+      for (final e in match.teamASlots.entries) 'A:${e.key}': e.value.id,
+      for (final e in match.teamBSlots.entries) 'B:${e.key}': e.value.id,
+    };
+    await client.rpc('save_football_layout_v312', params: {
+      'p_match_id': before.id, 'p_expected': slots(before),
+      'p_next': slots(after), 'p_balance': after.balancePercent,
+    });
+  }
+
+  Future<void> renameMatch(String id, String title) async {
+    await client.from('matches').update({'title': title}).eq('id', id).select('id').single();
+  }
+
+  Future<void> heartbeat() async {
+    await client.rpc('member_heartbeat_v312');
+  }
+
+  Future<Map<String, dynamic>> memberCounts() async {
+    final data = await client.rpc('member_counts_v312');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<void> swapCompletedPlayers(String matchId, int first, int second) async {
     await client.rpc('swap_completed_match_players_v215', params: {
       'p_match_id': matchId, 'p_first': first, 'p_second': second,
@@ -461,7 +517,7 @@ class SupabaseRepository {
   }
 
   Future<Map<String, int>> fetchMyMvpVotes() async {
-    final user = _session.auth.currentUser;
+    final user = _currentUser;
     if (user == null) return const {};
     final rows = await client
         .from('match_mvp_votes')
@@ -489,7 +545,7 @@ class SupabaseRepository {
     required String matchId,
     required int playerId,
   }) async {
-    final user = _session.auth.currentUser;
+    final user = _currentUser;
     if (user == null) throw StateError('MVP oyu için giriş yapmalısın.');
     await client.from('match_mvp_votes').upsert(
       {
@@ -526,10 +582,11 @@ class SupabaseRepository {
 
 
   Future<List<AppNotification>> fetchNotifications({int limit = 60}) async {
-    if (!hasAuthenticatedUser) return const [];
+    if (!hasAuthenticatedUser || communityId == null) return const [];
     final rows = await client
         .from('notifications')
         .select('id,user_id,type,title,body,match_id,read_at,created_at')
+        .eq('community_id', communityId!)
         .order('created_at', ascending: false)
         .limit(limit);
     return rows
@@ -540,16 +597,17 @@ class SupabaseRepository {
   }
 
   Future<void> markNotificationRead(int id) async {
-    if (!hasAuthenticatedUser) return;
+    if (!hasAuthenticatedUser || communityId == null) return;
     await client
         .from('notifications')
         .update({'read_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('id', id);
+        .eq('id', id).eq('community_id', communityId!);
   }
 
   Future<void> markAllNotificationsRead() async {
-    if (!hasAuthenticatedUser) return;
-    await client.rpc('mark_all_notifications_read_v212');
+    if (!hasAuthenticatedUser || communityId == null) return;
+    await client.from('notifications').update({'read_at': DateTime.now().toUtc().toIso8601String()})
+      .eq('community_id', communityId!).eq('user_id', currentUserId!).isFilter('read_at', null);
   }
 
   Future<int> sendAttendanceReminder(String matchId) async {
@@ -570,17 +628,17 @@ class SupabaseRepository {
     void Function(AppNotification notification) onInsert,
   ) async {
     await unsubscribeNotifications();
-    if (!hasAuthenticatedUser) return;
+    if (!hasAuthenticatedUser || communityId == null || _closed) return;
 
     final channel = client
-        .channel('notifications-${currentUserId ?? 'user'}')
+        .channel('notifications-${currentUserId ?? 'user'}-$communityId')
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'notifications',
           callback: (payload) {
             final row = Map<String, dynamic>.from(payload.newRecord);
-            if (row.isEmpty || row['community_id'] != communityId) return;
+            if (_closed || row['community_id'] != communityId || row['user_id'] != currentUserId) return;
             onInsert(AppNotification.fromMap(row));
           },
         );
@@ -681,6 +739,7 @@ class SupabaseRepository {
             'id': player.id,
             'name': player.name.trim(),
             'position': player.position.name,
+          'additional_positions': player.positions.where((p) => p != player.position).map((p) => p.name).toList(),
             'rating': player.rating,
           },
         )
@@ -787,6 +846,7 @@ class SupabaseRepository {
       id: (row['id'] as num).toInt(),
       name: row['name']?.toString() ?? '',
       position: position,
+      additionalPositions: parseAdditionalPositions(row['additional_positions'], position),
       rating: (row['rating'] as num?)?.toDouble() ?? 3.0,
       isAvailableThisWeek: false,
       authUserId: row['auth_user_id']?.toString(),

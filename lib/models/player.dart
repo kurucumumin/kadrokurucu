@@ -5,6 +5,9 @@ class Player {
   final bool footballEnabled;
   final String name;
   final Position position;
+  final List<Position> additionalPositions;
+
+  List<Position> get positions => {position, ...additionalPositions}.toList();
   final double rating;
   final bool isAvailableThisWeek;
   final String? authUserId;
@@ -14,6 +17,7 @@ class Player {
     this.footballEnabled = true,
     required this.name,
     required this.position,
+    this.additionalPositions = const [],
     required this.rating,
     this.isAvailableThisWeek = true,
     this.authUserId,
@@ -24,6 +28,7 @@ class Player {
     bool? footballEnabled,
     String? name,
     Position? position,
+    List<Position>? additionalPositions,
     double? rating,
     bool? isAvailableThisWeek,
     String? authUserId,
@@ -34,6 +39,7 @@ class Player {
       footballEnabled: footballEnabled ?? this.footballEnabled,
       name: name ?? this.name,
       position: position ?? this.position,
+      additionalPositions: additionalPositions ?? this.additionalPositions,
       rating: rating ?? this.rating,
       isAvailableThisWeek: isAvailableThisWeek ?? this.isAvailableThisWeek,
       authUserId: clearAuthUserId ? null : (authUserId ?? this.authUserId),
@@ -45,6 +51,7 @@ class Player {
         'footballEnabled': footballEnabled,
         'name': name,
         'position': position.name,
+        'additionalPositions': additionalPositions.map((p) => p.name).toList(),
         'rating': rating,
         'available': isAvailableThisWeek,
         'authUserId': authUserId,
@@ -62,9 +69,16 @@ class Player {
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
       position: position,
+      additionalPositions: parseAdditionalPositions(json['additionalPositions'], position),
       rating: (json['rating'] as num?)?.toDouble() ?? 3.0,
       isAvailableThisWeek: json['available'] as bool? ?? false,
       authUserId: json['authUserId']?.toString(),
     );
   }
+}
+
+/// Ignore unknown or duplicated codes in older caches and server rows.
+List<Position> parseAdditionalPositions(Object? raw, Position primary) {
+  if (raw is! List) return const [];
+  return Position.values.where((p) => p != primary && raw.contains(p.name)).toList();
 }

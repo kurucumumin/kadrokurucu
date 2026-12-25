@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const localBuild = 31;
-  const localVersion = '3.2.0';
+  const localVersion = '3.1.2';
   const base = new URL(document.baseURI);
   let checking = false;
   let banner;

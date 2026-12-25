@@ -46,6 +46,9 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   String? _error;
   int _variationSeed = 0;
   final Map<int, TeamSide> _lockedTeams = {};
+  final Map<int, Position> _matchPositions = {};
+  bool _selectingPosition = false;
+  bool _savingLayout = false;
   bool _loadingPrevious = false;
   int _mobileVisibleTeam = 0;
   TeamSide? _selectedSwapTeam;
@@ -106,7 +109,51 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
 
   List<Player> get _selectedPlayers => widget.controller.footballPlayers
       .where((player) => player.isAvailableThisWeek)
+      .map((p) => p.copyWith(position: _chosenPosition(p)))
       .toList();
+
+  Position _chosenPosition(Player p) {
+    final chosen = _matchPositions[p.id];
+    return chosen != null && p.positions.contains(chosen) ? chosen : p.position;
+  }
+
+  Future<Position?> _choosePosition(Player player) => showDialog<Position>(
+    context: context, builder: (ctx) => SimpleDialog(
+      title: Text('${player.name} · Bu maçın mevkisi'),
+      children: [
+        for (final pos in player.positions) SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, pos),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(positionToText(pos)), if (pos == _chosenPosition(player)) ...[
+              const SizedBox(width: 8), const Icon(Icons.check_circle_outline, size: 18),
+            ],
+          ]),
+        ),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+      ],
+    ),
+  );
+
+  void _selectionToast() {
+    final count = _selectedPlayers.length;
+    final remaining = (_requiredPlayers - count).clamp(0, _requiredPlayers);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(duration: const Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+      content: Text(remaining == 0 ? '$count / $_requiredPlayers · Kadro tamam!'
+          : '$count / $_requiredPlayers seçildi · $remaining oyuncu kaldı')));
+  }
+
+  Future<void> _editMatchPosition(Player p) async {
+    if (_selectingPosition || _creatingMatch || _savingLayout) return;
+    setState(() => _selectingPosition = true);
+    try {
+      final pos = await _choosePosition(p);
+      if (pos == null || !mounted) return;
+      setState(() { _matchPositions[p.id] = pos; _lockedTeams.remove(p.id); _invalidateResult(); });
+    } finally { if (mounted) setState(() => _selectingPosition = false); }
+  }
 
   int _roleCount(TacticalRole role) => _selectedPlayers
       .where((player) => tacticalRoleForPosition(player.position) == role)
@@ -122,7 +169,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   }
 
   Future<void> _changeTeamSize(TeamSize size) async {
-    if (size == _teamSize) return;
+    if (size == _teamSize || _savingLayout || _creatingMatch || _selectingPosition) return;
     setState(() {
       _teamSize = size;
       _formation = defaultFormationFor(size);
@@ -135,7 +182,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   }
 
   void _changeFormation(Formation formation) {
-    if (formation.id == _formation.id) return;
+    if (formation.id == _formation.id || _savingLayout || _creatingMatch || _selectingPosition) return;
     setState(() {
       _formation = formation;
       _invalidateResult();
@@ -143,17 +190,30 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   }
 
   Future<void> _togglePlayer(Player player, bool selected) async {
+    if (_selectingPosition || _creatingMatch || _savingLayout || _loadingPrevious) return;
     final selectedCount = _selectedPlayers.length;
     if (selected && !player.isAvailableThisWeek && selectedCount >= _requiredPlayers) {
       _toast('${_teamSize.label} için en fazla $_requiredPlayers oyuncu seçebilirsin.');
       return;
     }
-    await widget.controller.setAvailability(player.id, selected);
-    if (!selected) _lockedTeams.remove(player.id);
-    if (mounted) setState(_invalidateResult);
+    setState(() => _selectingPosition = true);
+    try {
+      if (selected && player.positions.length > 1) {
+        final picked = await _choosePosition(player);
+        if (picked == null || !mounted) return;
+        _matchPositions[player.id] = picked;
+      }
+      await widget.controller.setAvailability(player.id, selected);
+      if (!selected) {
+        _lockedTeams.remove(player.id);
+        _matchPositions.remove(player.id);
+      }
+      if (mounted) { setState(_invalidateResult); _selectionToast(); }
+    } finally { if (mounted) setState(() => _selectingPosition = false); }
   }
 
   Future<void> _quickAddPlayer() async {
+    if (_savingLayout || _selectingPosition || _creatingMatch) return;
     if (!widget.controller.canManagePlayers) {
       _toast('Oyuncu eklemek için Organizatör veya Admin hesabı gerekir.');
       return;
@@ -182,9 +242,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
         _newRating = 3.5;
         _invalidateResult();
       });
-      _toast(
-        'Oyuncu havuza eklendi${shouldSelect ? ' ve bu maça seçildi' : ''}.',
-      );
+      if (shouldSelect) { _selectionToast(); } else { _toast('Oyuncu havuza eklendi.'); }
     } catch (_) {
       if (!mounted) return;
       _toast(widget.controller.syncError ?? 'Oyuncu eklenemedi.');
@@ -197,11 +255,24 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _toast('Önce maç adını yazmalısın.');
       return;
     }
-    if (_creatingMatch || _loadingPrevious) return;
+    if (_creatingMatch || _loadingPrevious || _selectingPosition || _savingLayout) return;
     if (_draftMatchId != null && widget.controller.matches.any((m) => m.id == _draftMatchId && (m.isLive || m.isLivePaused || m.isCompleted))) {
       _toast('Başlamış veya tamamlanmış maçın kadrosu buradan değiştirilemez.');
       return;
     }
+
+    // Cached selections and copied rosters may not yet have a match position.
+    setState(() => _selectingPosition = true);
+    try {
+      for (final p in widget.controller.footballPlayers.where((p) =>
+          p.isAvailableThisWeek && p.positions.length > 1 &&
+          !p.positions.contains(_matchPositions[p.id]))) {
+        final pos = await _choosePosition(p);
+        if (!mounted || pos == null) return;
+        _matchPositions[p.id] = pos;
+      }
+    } finally { if (mounted) setState(() => _selectingPosition = false); }
+    if (!mounted) return;
 
     TeamResult result;
     try {
@@ -292,6 +363,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   }
 
   void _startNewMatch() {
+    if (_savingLayout || _selectingPosition) return;
     setState(() {
       _draftMatchId = null;
       _draftCreatedAt = null;
@@ -310,12 +382,14 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       _selectedSwapSlot = null;
       _variationSeed = 0;
       _lockedTeams.clear();
+      _matchPositions.clear();
       _draftAttendance = {};
       _jerseyA = JerseyStyle.solid; _jerseyB = JerseyStyle.solid; _nameA = 'Takım A'; _nameB = 'Takım B';
     });
   }
 
   Future<void> _loadPlannedMatch(MatchRecord? match) async {
+    if (_savingLayout || _selectingPosition || _creatingMatch) return;
     if (match == null) {
       _startNewMatch();
       return;
@@ -339,6 +413,13 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     }
     if (!mounted) return;
     setState(() {
+      _matchPositions.clear();
+      for (final p in match.allPlayers) {
+        final current = widget.controller.footballPlayers.where((x) => x.id == p.id);
+        if (current.isNotEmpty && current.first.positions.contains(p.position)) {
+          _matchPositions[p.id] = p.position;
+        }
+      }
       _draftMatchId = match.id;
       _draftCreatedAt = match.playedAt;
       _draftAttendance = Map<int, AttendanceStatus>.from(match.attendanceByPlayerId);
@@ -362,7 +443,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
   }
 
   Future<void> _copyPreviousMatch() async {
-    if (_creatingMatch || _loadingPrevious) return;
+    if (_creatingMatch || _loadingPrevious || _savingLayout || _selectingPosition) return;
     final previous = widget.controller.matches.where((m) => m.isCompleted && m.hasLineup).toList()
       ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
     if (previous.isEmpty) return;
@@ -425,75 +506,74 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     setState(() { _lockedTeams..clear()..addAll(selected); });
   }
 
-  void _pushUndo() {
-    final result = _result;
-    if (result == null) return;
-    _undoStack.add(result);
-    if (_undoStack.length > 20) _undoStack.removeAt(0);
-  }
-
-  void _undo() {
-    if (_undoStack.isEmpty) return;
-    setState(() {
-      _result = _undoStack.removeLast();
-      _selectedSwapTeam = null;
-      _selectedSwapSlot = null;
-    });
-  }
-
-  void _resetManualChanges() {
-    if (_automaticResult == null) return;
-    setState(() {
-      _result = _automaticResult;
-      _undoStack.clear();
-      _selectedSwapTeam = null;
-      _selectedSwapSlot = null;
-    });
-  }
-
-  void _swapByTap(TeamSide team, String slotId) {
-    final result = _result;
-    if (result == null) return;
-    if (_selectedSwapTeam == null || _selectedSwapSlot == null) {
+  Future<bool> _applyLayout(TeamResult next) async {
+    final previous = _result;
+    if (previous == null || _savingLayout || _creatingMatch) return false;
+    setState(() => _savingLayout = true);
+    try {
+      final id = _draftMatchId;
+      if (id != null && widget.controller.canManageMatches) {
+        final match = widget.controller.matches.firstWhere((m) => m.id == id);
+        final before = match.copyWith(teamASlots: previous.teamASlots, teamBSlots: previous.teamBSlots);
+        await widget.controller.savePlannedLayout(before, next);
+      }
+      if (!mounted) return false;
       setState(() {
-        _selectedSwapTeam = team;
-        _selectedSwapSlot = slotId;
-      });
-      return;
-    }
-    if (_selectedSwapTeam == team && _selectedSwapSlot == slotId) {
-      setState(() {
+        _result = next;
         _selectedSwapTeam = null;
         _selectedSwapSlot = null;
       });
-      return;
-    }
-    if (_selectedSwapTeam != team) {
-      setState(() {
-        _selectedSwapTeam = team;
-        _selectedSwapSlot = slotId;
-      });
-      return;
-    }
-
-    final first = _selectedSwapSlot!;
-    _pushUndo();
-    setState(() {
-      _result = result.swapWithinTeam(team, first, slotId);
-      _selectedSwapTeam = null;
-      _selectedSwapSlot = null;
-    });
+      return true;
+    } catch (_) {
+      if (mounted) _toast('Kadro kaydedilemedi. Maçı yenileyip tekrar deneyin.');
+      return false;
+    } finally { if (mounted) setState(() => _savingLayout = false); }
   }
 
-  void _swapByDrag(TeamSide team, String source, String target) {
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty || _savingLayout) return;
+    if (await _applyLayout(_undoStack.last) && mounted) {
+      setState(() => _undoStack.removeLast());
+    }
+  }
+
+  Future<void> _resetManualChanges() async {
+    final original = _automaticResult;
+    if (original == null || _savingLayout) return;
+    if (await _applyLayout(original) && mounted) setState(_undoStack.clear);
+  }
+
+  Future<void> _swapByTap(TeamSide team, String slotId) async {
     final result = _result;
-    if (result == null || source == target) return;
-    _pushUndo();
-    setState(() {
-      _result = result.swapWithinTeam(team, source, target);
-      _selectedSwapTeam = null;
-      _selectedSwapSlot = null;
-    });
+    if (result == null || _savingLayout || _creatingMatch) return;
+    final firstSide = _selectedSwapTeam, firstSlot = _selectedSwapSlot;
+    if (firstSide == null || firstSlot == null) {
+      setState(() { _selectedSwapTeam = team; _selectedSwapSlot = slotId; });
+      return;
+    }
+    if (firstSide == team && firstSlot == slotId) {
+      setState(() { _selectedSwapTeam = null; _selectedSwapSlot = null; });
+      return;
+    }
+    try {
+      final next = firstSide == team ? result.swapWithinTeam(team, firstSlot, slotId)
+          : result.swapBetweenTeams(
+              firstSide == TeamSide.a ? firstSlot : slotId,
+              firstSide == TeamSide.b ? firstSlot : slotId);
+      if (await _applyLayout(next) && mounted) {
+        setState(() { _undoStack.add(result); if (_undoStack.length > 20) _undoStack.removeAt(0); });
+      }
+    } catch (_) {
+      _toast('Takımlar arası takasta iki oyuncunun maç mevkisi aynı olmalı.');
+    }
+  }
+
+  Future<void> _swapByDrag(TeamSide team, String source, String target) async {
+    final result = _result;
+    if (result == null || source == target || _savingLayout || _creatingMatch) return;
+    if (await _applyLayout(result.swapWithinTeam(team, source, target)) && mounted) {
+      setState(() { _undoStack.add(result); if (_undoStack.length > 20) _undoStack.removeAt(0); });
+    }
   }
 
   void _openShare() {
@@ -722,7 +802,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
     final selectedCount = _selectedPlayers.length;
     final canGenerate = selectedCount == _requiredPlayers &&
         _matchTitleController.text.trim().isNotEmpty &&
-        !_creatingMatch && !_loadingPrevious;
+        !_creatingMatch && !_loadingPrevious && !_selectingPosition && !_savingLayout;
     final scheme = Theme.of(context).colorScheme;
     final pendingMatches = widget.controller.matches
         .where((match) => !match.isCompleted && !match.isLive && !match.isLivePaused)
@@ -1101,7 +1181,7 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
                     ],
                   ),
                   Text(
-                    '${positionToText(player.position)} • ★ ${player.rating.toStringAsFixed(1)} • Form ${widget.controller.formRatingForPlayer(player.id).toStringAsFixed(1)}',
+                    '${selected ? positionToText(_chosenPosition(player)) : player.positions.map(positionToText).join(' / ')} • ★ ${player.rating.toStringAsFixed(1)} • Form ${widget.controller.formRatingForPlayer(player.id).toStringAsFixed(1)}',
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
@@ -1110,6 +1190,9 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
                 ],
               ),
             ),
+            if (selected && player.positions.length > 1)
+              IconButton(tooltip: 'Bu maçın mevkisini değiştir', icon: const Icon(Icons.edit_outlined),
+                onPressed: _selectingPosition || _savingLayout ? null : () => _editMatchPosition(player)),
             Checkbox(
               value: selected,
               onChanged: (value) => _togglePlayer(player, value ?? false),
@@ -1150,6 +1233,10 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
           const Padding(padding: EdgeInsets.only(top: 8), child: Text('Denge puanı, toplam oyuncu gücü (%58) ve pozisyon bazlı denge (%42) üzerinden hesaplanır. Sabitlenen oyuncular alternatiflerde korunur.')), 
           const SizedBox(height: 12),
           _buildResultActions(),
+          if (_savingLayout) const LinearProgressIndicator(),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(_selectedSwapTeam == null ? 'Takas için bir oyuncuya, ardından aynı veya karşı takımdaki oyuncuya dokun. Karşı takımla takas için mevkiler aynı olmalı.'
+                : '${_selectedSwapTeam == TeamSide.a ? _nameA : _nameB} · ${result.slotsFor(_selectedSwapTeam!)[_selectedSwapSlot]?.name ?? ''} seçili. İkinci oyuncuyu seç.')),
           const SizedBox(height: 12),
           KeyedSubtree(
             key: _fieldSectionKey,
@@ -1168,8 +1255,6 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
                       selected: {_mobileVisibleTeam},
                       onSelectionChanged: (value) => setState(() {
                         _mobileVisibleTeam = value.first;
-                        _selectedSwapTeam = null;
-                        _selectedSwapSlot = null;
                       }),
                     ),
                     const SizedBox(height: 10),
@@ -1217,10 +1302,10 @@ class _TeamBuilderPageState extends State<TeamBuilderPage> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        OutlinedButton.icon(onPressed: _creatingMatch ? null : () => _generate(alternative: true), icon: const Icon(Icons.shuffle), label: const Text('Yeni Kadro Öner')),
-        OutlinedButton.icon(onPressed: _creatingMatch || _loadingPrevious ? null : _startNewMatch, icon: const Icon(Icons.add_circle_outline), label: const Text('Yeni Maç Başlat')),
-        OutlinedButton.icon(onPressed: _undoStack.isEmpty ? null : _undo, icon: const Icon(Icons.undo), label: const Text('Geri Al')),
-        OutlinedButton.icon(onPressed: _automaticResult == null ? null : _resetManualChanges, icon: const Icon(Icons.restart_alt), label: const Text('Otomatik Dizilişe Dön')),
+        OutlinedButton.icon(onPressed: _creatingMatch || _savingLayout ? null : () => _generate(alternative: true), icon: const Icon(Icons.shuffle), label: const Text('Yeni Kadro Öner')),
+        OutlinedButton.icon(onPressed: _creatingMatch || _loadingPrevious || _savingLayout ? null : _startNewMatch, icon: const Icon(Icons.add_circle_outline), label: const Text('Yeni Maç Başlat')),
+        OutlinedButton.icon(onPressed: _undoStack.isEmpty || _savingLayout ? null : _undo, icon: const Icon(Icons.undo), label: const Text('Geri Al')),
+        OutlinedButton.icon(onPressed: _automaticResult == null || _savingLayout ? null : _resetManualChanges, icon: const Icon(Icons.restart_alt), label: const Text('Otomatik Dizilişe Dön')),
         FilledButton.icon(onPressed: _openShare, icon: const Icon(Icons.ios_share), label: const Text('Kadroyu Paylaş')),
         OutlinedButton.icon(onPressed: _creatingMatch ? null : _customizeTeams, icon: const Icon(Icons.checkroom_outlined), label: const Text('Forma ve takım tasarla')),
       ],

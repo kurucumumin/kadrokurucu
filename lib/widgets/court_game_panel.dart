@@ -1,3 +1,4 @@
+import 'rename_match_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -200,6 +201,10 @@ class _CreateCourtDialog extends StatefulWidget {
 class _CreateCourtDialogState extends State<_CreateCourtDialog> {
   final _title = TextEditingController();
   final _selected = <int>{};
+  final _matchPositions = <int,String>{};
+  bool _choosingPosition = false;
+  OverlayEntry? _selectionOverlay;
+  Timer? _selectionTimer;
   List<CourtPlayer> _players = [];
   List<SportPositionOption> _positions = [];
   List<int> _formats = [];
@@ -216,13 +221,68 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
 
   @override
   void dispose() {
+    _selectionTimer?.cancel();
+    _selectionOverlay?.remove();
+    _selectionOverlay?.dispose();
     _title.dispose();
     super.dispose();
   }
 
   bool get _isVolleyball => widget.sport == SportType.volleyball;
 
-  int get _selectedSetterCount => _players.where((p) => _selected.contains(p.id) && p.position == 'setter').length;
+  String? _positionFor(CourtPlayer p) => p.positions.contains(_matchPositions[p.id]) ? _matchPositions[p.id] : p.position;
+  int get _selectedSetterCount => _players.where((p) => _selected.contains(p.id) && _positionFor(p) == 'setter').length;
+  String _positionName(String? code) {
+    for (final p in _positions) { if (p.code == code) return p.label; }
+    return code ?? 'Profil yok';
+  }
+
+  Future<void> _chooseMatchPosition(CourtPlayer p, bool selected, {bool edit = false}) async {
+    if (_busy || _choosingPosition) return;
+    if (selected && !edit && _selected.length >= _size * 2) return;
+    setState(() => _choosingPosition = true);
+    try {
+      String? picked = p.position;
+      if (selected && p.positions.length > 1) {
+        picked = await showDialog<String>(context: context, builder: (ctx) => SimpleDialog(
+          title: Text('${p.name} · Bu maçın mevkisi'),
+          children: [for(final code in p.positions) SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, code), child: Text(_positionName(code))),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç'))],
+        ));
+      }
+      if (!mounted || (selected && picked == null)) return;
+      setState(() {
+        if (selected) { _selected.add(p.id); _matchPositions[p.id] = picked!; }
+        else { _selected.remove(p.id); _matchPositions.remove(p.id); }
+        _teams = null; _error = null;
+      });
+      if (!edit) {
+        final count = _selected.length, total = _size * 2;
+        _showSelectionFeedback(count == total ? '$count / $total · Kadro tamam!' : '$count / $total seçildi · ${total - count} oyuncu kaldı');
+      }
+    } finally { if (mounted) setState(() => _choosingPosition = false); }
+  }
+
+  void _showSelectionFeedback(String message) {
+    _selectionTimer?.cancel();
+    _selectionOverlay?.remove();
+    _selectionOverlay?.dispose();
+    final colors = Theme.of(context).colorScheme;
+    final entry = OverlayEntry(builder: (_) => Positioned(left: 16, right: 16, bottom: 20,
+      child: SafeArea(child: IgnorePointer(child: Align(alignment: Alignment.bottomCenter,
+        child: Material(elevation: 6, color: colors.inverseSurface, borderRadius: BorderRadius.circular(14),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Text(message, style: TextStyle(color: colors.onInverseSurface, fontWeight: FontWeight.w700))),
+        ),
+      ))),
+    ));
+    _selectionOverlay = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    _selectionTimer = Timer(const Duration(seconds: 2), () {
+      _selectionOverlay?.remove(); _selectionOverlay?.dispose(); _selectionOverlay = null;
+    });
+  }
 
   Future<void> _load() async {
     try {
@@ -260,6 +320,7 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
     int? existingId;
     var existing = false;
     var position = _positions.first.code;
+    final extra = <String>{};
     double? rating;
     final ok = await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,change)=>AlertDialog(
       title:Text('${widget.sport.label} oyuncusu ekle'),
@@ -267,12 +328,13 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Mevcut kişiye branş ekle'),value:existing,onChanged:(v)=>change(()=>existing=v)),
         if(existing)DropdownButtonFormField<int>(value:existingId,isExpanded:true,decoration:const InputDecoration(labelText:'Mevcut kişi'),items:[for(final p in directory)DropdownMenuItem(value:p.id,child:Text(p.name,overflow:TextOverflow.ellipsis))],onChanged:(v)=>change(()=>existingId=v))
         else TextFormField(initialValue:newName,maxLength:100,textCapitalization:TextCapitalization.words,decoration:const InputDecoration(labelText:'Yeni oyuncu adı'),onChanged:(v)=>change(()=>newName=v)),
-        DropdownButtonFormField<String>(value:position,isExpanded:true,decoration:const InputDecoration(labelText:'Pozisyon'),items:[for(final p in _positions)DropdownMenuItem(value:p.code,child:Text(p.label,overflow:TextOverflow.ellipsis))],onChanged:(v){if(v!=null)change(()=>position=v);}),
+        DropdownButtonFormField<String>(value:position,isExpanded:true,decoration:const InputDecoration(labelText:'Pozisyon'),items:[for(final p in _positions)DropdownMenuItem(value:p.code,child:Text(p.label,overflow:TextOverflow.ellipsis))],onChanged:(v){if(v!=null)change((){position=v;extra.remove(v);});}),
+        Wrap(spacing:6,children:[for(final p in _positions.where((p)=>p.code!=position)) FilterChip(label:Text(p.label),selected:extra.contains(p.code),onSelected:(v)=>change((){if(v){extra.add(p.code);}else{extra.remove(p.code);}}))]),
         DropdownButtonFormField<double>(value:rating,isExpanded:true,decoration:const InputDecoration(labelText:'Puan (isteğe bağlı)'),items:[const DropdownMenuItem<double>(value:null,child:Text('Değerlendirilmedi')),for(var i=1;i<=10;i++)DropdownMenuItem(value:i/2,child:Text((i/2).toStringAsFixed(1)))],onChanged:(v)=>change(()=>rating=v)),
       ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('İptal')),FilledButton(onPressed:(existing?existingId==null:newName.trim().isEmpty)?null:()=>Navigator.pop(ctx,true),child:const Text('Ekle'))],
     )));
     if(!mounted)return;
-    try { if(ok==true){await widget.repository.addPlayer(widget.sport,newName,position,rating,existingId:existing?existingId:null);await _load();} }
+    try { if(ok==true){await widget.repository.addPlayer(widget.sport,newName,position,rating,existingId:existing?existingId:null,additionalPositions:extra.toList());await _load();} }
     catch(e){if(mounted)setState(()=>_error='Oyuncu eklenemedi. Aynı isim kayıtlıysa mevcut kişiye branş ekleyin. ($e)');}
     finally{if(mounted)setState(()=>_busy=false);}
   }
@@ -283,14 +345,16 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
     try{await widget.repository.removeProfile(widget.sport,p.id);await _load();}catch(e){if(mounted)setState(()=>_error='Profil kaldırılamadı: $e');}finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _edit(CourtPlayer p) async {
-    if (_positions.isEmpty || _busy) return;
+    if (_positions.isEmpty || _busy || _choosingPosition) return;
     var pos = p.position ?? _positions.first.code;
     double? rating = p.rating;
+    final extra = {...p.additionalPositions};
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, change) => AlertDialog(
           title: Text(p.name),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -303,9 +367,11 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
                     DropdownMenuItem(value: x.code, child: Text(x.label, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) {
-                  if (v != null) change(() => pos = v);
+                  if (v != null) change(() { pos = v; extra.remove(v); });
                 },
               ),
+              const Text('Ek mevkiler'),
+              Wrap(spacing: 6, children: [for(final x in _positions.where((x)=>x.code!=pos)) FilterChip(label:Text(x.label), selected:extra.contains(x.code), onSelected:(v)=>change((){if(v){extra.add(x.code);}else{extra.remove(x.code);}}))]),
               DropdownButtonFormField<double>(
                 value: rating,
                 isExpanded: true,
@@ -328,7 +394,7 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await widget.repository.saveProfile(widget.sport, p, pos, rating);
+      await widget.repository.saveProfile(widget.sport, p, pos, rating, additionalPositions: extra.toList());
       await _load();
     } catch (_) {
       if (mounted) setState(() => _error = 'Profil kaydedilemedi. Yenile ve tekrar dene.');
@@ -346,6 +412,7 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
     setState(() {
       _teams = next;
       _selected..clear()..addAll([...next.a, ...next.b].map((p) => p.id));
+      _matchPositions..clear()..addEntries([...next.a,...next.b].where((p)=>p.position!=null).map((p)=>MapEntry(p.id,p.position!)));
       _error = null;
     });
   }
@@ -353,7 +420,7 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
   void _generateTeams() {
     try {
       final teams = balanceCourtTeams(
-        _players.where((p) => _selected.contains(p.id)).toList(),
+        _players.where((p) => _selected.contains(p.id)).map((p) => p.withPosition(_positionFor(p)!)).toList(),
         _size,
         sport: widget.sport,
       );
@@ -429,6 +496,7 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
                                 : (_) => setState(() {
                                       _size = n;
                                       _selected.clear();
+                                      _matchPositions.clear();
                                       _teams = null;
                                       _error = null;
                                     }),
@@ -466,17 +534,8 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
                         children: [
                           if (!widget.manageOnly) Checkbox(
                             value: _selected.contains(p.id),
-                            onChanged: _busy || p.position == null
-                                ? null
-                                : (v) => setState(() {
-                                      if (v == true && _selected.length < _size * 2) {
-                                        _selected.add(p.id);
-                                      } else if (v == false) {
-                                        _selected.remove(p.id);
-                                      }
-                                      _teams = null;
-                                      _error = null;
-                                    }),
+                            onChanged: _busy || _choosingPosition || p.position == null
+                                ? null : (v) => _chooseMatchPosition(p, v == true),
                           ),
                           Expanded(
                             child: Column(
@@ -484,19 +543,20 @@ class _CreateCourtDialogState extends State<_CreateCourtDialog> {
                               children: [
                                 Text(p.name),
                                 Text(
-                                  '${p.position == null ? 'Profil yok' : p.position!.toUpperCase()} · ${p.rating?.toStringAsFixed(1) ?? 'Puansız'}',
+                                  '${_selected.contains(p.id) ? _positionName(_positionFor(p)) : p.positions.map(_positionName).join(' / ')} · ${p.rating?.toStringAsFixed(1) ?? 'Puansız'}',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ],
                             ),
                           ),
+                          if (!widget.manageOnly && _selected.contains(p.id) && p.positions.length > 1) IconButton(tooltip: 'Bu maçın mevkisi', onPressed: _busy || _choosingPosition ? null : () => _chooseMatchPosition(p, true, edit: true), icon: const Icon(Icons.swap_vert)),
                           IconButton(tooltip: 'Spor profilini düzenle', onPressed: _busy ? null : () => _edit(p), icon: const Icon(Icons.edit)),
                           if (widget.manageOnly) IconButton(tooltip: 'Branştan kaldır', onPressed: _busy ? null : () => _remove(p), icon: const Icon(Icons.person_remove_outlined)),
                         ],
                       ),
                     if (!widget.manageOnly) ...[
                     FilledButton(
-                      onPressed: _busy || _selected.length != _size * 2 ? null : _generateTeams,
+                      onPressed: _busy || _choosingPosition || _selected.length != _size * 2 ? null : _generateTeams,
                       child: const Text('Dengeli kadro oluştur'),
                     ),
                     if (_teams != null) ...[
@@ -1017,6 +1077,21 @@ class _CourtMatchDialogState extends State<_CourtMatchDialog> {
     }
   }
 
+  Future<void> _rename() async {
+    final match = _m;
+    if (match == null || _busy || _stale || !widget.canManage) return;
+    final title = await askMatchTitle(context, match['title'] as String, maxLength: 100);
+    if (title == null || !mounted || title == match['title']) return;
+    setState(() => _busy = true);
+    String? error;
+    try { await widget.repository.rename(widget.id, (match['revision'] as num).toInt(), title); }
+    catch (_) { error = 'Maç adı kaydedilemedi. Yenileyip tekrar deneyin.'; }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _load();
+    if (mounted && error != null) setState(() => _error = error);
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _m;
@@ -1032,6 +1107,7 @@ class _CourtMatchDialogState extends State<_CourtMatchDialog> {
               Row(
                 children: [
                   Expanded(child: Text(m?['title'] as String? ?? 'Maç', style: Theme.of(context).textTheme.titleLarge)),
+                  if (widget.canManage && m != null) IconButton(onPressed: _busy || _stale ? null : _rename, tooltip: 'Maç adını değiştir', icon: const Icon(Icons.edit_outlined)),
                   IconButton(onPressed: _busy ? null : _load, tooltip: 'Yenile', icon: const Icon(Icons.refresh)),
                   IconButton(onPressed: _busy ? null : () => Navigator.pop(context), icon: const Icon(Icons.close)),
                 ],

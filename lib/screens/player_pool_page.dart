@@ -1,4 +1,5 @@
 import '../widgets/player_profile_sheet.dart';
+import '../widgets/member_presence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -42,6 +43,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
     final nameController = TextEditingController(text: player?.name ?? '');
     Position position = player?.position ?? Position.midfield;
     double rating = player?.rating ?? 3.5;
+    final extra = <Position>{...?player?.additionalPositions};
 
     Widget form(
       BuildContext sheetContext,
@@ -68,10 +70,11 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
               name: name,
               position: position,
               rating: rating,
+              additionalPositions: extra.where((p) => p != position).toList(),
             );
           } else {
             await widget.controller.updatePlayer(
-              player.copyWith(name: name, position: position, rating: rating),
+              player.copyWith(name: name, position: position, rating: rating, additionalPositions: extra.where((p) => p != position).toList()),
             );
           }
           if (sheetContext.mounted) Navigator.pop(sheetContext, true);
@@ -119,11 +122,18 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 )
                 .toList(),
             onChanged: (value) {
-              if (value != null) setLocalState(() => position = value);
+              if (value != null) setLocalState(() { position = value; extra.remove(value); });
             },
           ),
+          const SizedBox(height: 12),
+          const Text('Ek mevkiler', style: TextStyle(fontWeight: FontWeight.w800)),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final p in Position.values.where((p) => p != position))
+              FilterChip(label: Text(positionToText(p)), selected: extra.contains(p),
+                onSelected: (v) => setLocalState(() { if (v) { extra.add(p); } else { extra.remove(p); } })),
+          ]),
           const SizedBox(height: 18),
-          const Text('Oyuncu rating', style: TextStyle(fontWeight: FontWeight.w800)),
+          const Text('Oyuncu rating' , style: TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           StarRatingInput(
             value: rating,
@@ -135,6 +145,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
       if (!compact) {
         return AlertDialog(
           title: Text(player == null ? 'Yeni Oyuncu' : 'Oyuncuyu Düzenle'),
+          scrollable: true,
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: fields,
@@ -360,7 +371,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
         final query = _searchController.text.trim().toLowerCase();
         final players = widget.controller.footballPlayers.where((player) {
           final matchesSearch = query.isEmpty || player.name.toLowerCase().contains(query);
-          final matchesPosition = _filter == null || player.position == _filter;
+          final matchesPosition = _filter == null || player.positions.contains(_filter);
           return matchesSearch && matchesPosition;
         }).toList()
           ..sort((a, b) {
@@ -404,6 +415,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                   ),
                   const SizedBox(height: 18),
                   if (widget.controller.isAdmin) ...[
+                    AdminMemberCounts(key: ValueKey(widget.controller.appUser?.userId), controller: widget.controller),
                     _adminRolePanel(),
                     const SizedBox(height: 14),
                   ],
@@ -487,7 +499,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
       collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       leading: const Icon(Icons.admin_panel_settings_outlined),
       title: const Text('Kullanıcı Yetkileri', style: TextStyle(fontWeight: FontWeight.w900)),
-      subtitle: const Text('Bu topluluğun üye rollerini yönet.'),
+      subtitle: const Text('Admin olarak kayıtlı hesapların rollerini yönet.'),
       children: widget.controller.appUsers.map((user) {
         final rolePicker = DropdownButtonFormField<UserRole>(
           value: user.role,
@@ -517,7 +529,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: const CircleAvatar(child: Icon(Icons.person_outline)),
                 title: Text(
-                  user.displayName ?? (user.email.isEmpty ? 'Üye' : user.email),
+                  user.displayName ?? (user.email.isEmpty ? user.userId : user.email),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w800),
@@ -629,7 +641,7 @@ class _PlayerPoolPageState extends State<PlayerPoolPage> {
                   spacing: 10,
                   children: [
                     Text(
-                      positionToText(player.position),
+                      player.positions.map(positionToText).join(" / "),
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: scheme.primary,

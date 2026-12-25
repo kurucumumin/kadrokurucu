@@ -39,7 +39,7 @@ class _ProfilePhotoState extends State<ProfilePhoto> {
   String? loadedUser;
   PlayerProfileRepository? get repo {
     final r=widget.controller.remoteRepository;
-    return r == null || !widget.controller.isAuthenticated ? null : PlayerProfileRepository(r.client, widget.controller.appUser!.userId);
+    return r == null || !widget.controller.isAuthenticated ? null : PlayerProfileRepository(r.client, accountId: r.currentUserId);
   }
   bool get canEdit => widget.editable && repo != null &&
     (widget.playerId == null || widget.controller.isAdmin || widget.controller.appUser?.playerId == widget.playerId);
@@ -122,7 +122,7 @@ class _PlayerBiographyPanelState extends State<PlayerBiographyPanel> {
   bool loading=true, failed=false;
   PlayerProfileRepository? get repo {
     final r=widget.controller.remoteRepository;
-    return r==null || !widget.controller.isAuthenticated?null:PlayerProfileRepository(r.client, widget.controller.appUser!.userId);
+    return r==null || !widget.controller.isAuthenticated?null:PlayerProfileRepository(r.client, accountId: r.currentUserId);
   }
   bool get canBio=>repo!=null && (widget.controller.isAdmin || widget.controller.appUser?.playerId==widget.player.id);
   bool get canSkills=>repo!=null && widget.controller.isAdmin;
@@ -168,7 +168,7 @@ class _PlayerBiographyPanelState extends State<PlayerBiographyPanel> {
       if(hasData)...[
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Oyuncu özgeçmişi',style:TextStyle(fontWeight:FontWeight.w900)),trailing:canBio?IconButton(tooltip:'Özgeçmişi düzenle',onPressed:()=>_edit(false),icon:const Icon(Icons.edit_outlined)):null),
         Wrap(spacing:8,runSpacing:8,children:[
-          for(final item in {'Doğum yeri':_value(bio,'birth_place'),'Boy':_value(bio,'height_cm',' cm'),'Kilo':_value(bio,'weight_kg',' kg'),'VKİ':bmi,'Tercih edilen ayak':foot,'Mevki':positionToText(p.position)}.entries)
+          for(final item in {'Doğum yeri':_value(bio,'birth_place'),'Boy':_value(bio,'height_cm',' cm'),'Kilo':_value(bio,'weight_kg',' kg'),'VKİ':bmi,'Tercih edilen ayak':foot,'Mevkiler':p.positions.map(positionToText).join(' / ')}.entries)
             Chip(label:Text('${item.key}: ${item.value}')),
         ]),
         const SizedBox(height:12),

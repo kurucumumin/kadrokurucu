@@ -12,6 +12,10 @@ import '../models/match_record.dart';
 import '../models/player.dart';
 import '../models/position.dart';
 import '../services/app_controller.dart';
+import '../services/team_generator.dart';
+import '../models/formation.dart';
+import '../models/team_size.dart';
+import 'rename_match_dialog.dart';
 import '../services/video_probe.dart';
 import 'goal_video_dialog.dart';
 import 'football_mvp_admin_dialog.dart';
@@ -255,6 +259,7 @@ final duration = await probeVideoDuration(file.xFile.path);
                   ],
                 ),
               ),
+              if (controller.canManageMatches) IconButton(tooltip: 'Maç adını değiştir', onPressed: _renaming ? null : () => _rename(context, match), icon: const Icon(Icons.edit_outlined)),
               IconButton(
                 onPressed: () => Navigator.pop(context),
                 tooltip: 'Kapat',
@@ -339,6 +344,8 @@ final duration = await probeVideoDuration(file.xFile.path);
                 ],
                 if (_canReplace(match) && match.allPlayers.isNotEmpty)
                   OutlinedButton.icon(onPressed: _replacing ? null : () => _replacePlayer(context, match), icon: const Icon(Icons.person_add_alt_1), label: const Text('Gelmeyen Oyuncunun Yerine Ekle')),
+                if (_canReplace(match) && match.hasLineup)
+                  OutlinedButton.icon(onPressed: _replacing ? null : () => _swapPlanned(context, match), icon: const Icon(Icons.swap_horiz), label: const Text('Takımlar arası mevki takası')),
                 if (match.isCompleted) ...[
                   const SizedBox(height: 18),
                   _mvpCard(context, match),
@@ -964,6 +971,59 @@ final duration = await probeVideoDuration(file.xFile.path);
       !match.isCompleted && match.liveStatus == MatchLiveStatus.notStarted &&
       match.events.isEmpty && match.scoreA == 0 && match.scoreB == 0 &&
       match.goalsByPlayerId.values.every((n) => n == 0);
+
+  bool _renaming = false;
+
+  Future<void> _rename(BuildContext context, MatchRecord match) async {
+    if (_renaming || !controller.canManageMatches) return;
+    final name = await askMatchTitle(context, match.title);
+    if (name == null || !mounted || !context.mounted || name == match.title) return;
+    setState(() => _renaming = true);
+    try {
+      await controller.renameMatch(match.id, name);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Maç adı güncellendi.')));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Maç adı kaydedilemedi.')));
+    } finally { if (mounted) setState(() => _renaming = false); }
+  }
+
+  Future<void> _swapPlanned(BuildContext context, MatchRecord match) async {
+    if (_replacing || !canRearrangeFootballMatch(match)) return;
+    String? a, b;
+    final confirmed = await showDialog<bool>(context: context, builder: (dialog) => StatefulBuilder(
+      builder: (ctx, change) {
+        final pos = match.teamASlots[a]?.position;
+        final choices = match.teamBSlots.entries.where((e) => pos != null && e.value.position == pos);
+        return AlertDialog(scrollable: true, title: const Text('Takımlar arası mevki takası'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Takım A ve Takım B yalnızca aynı maç mevkisindeki oyuncuları takas edebilir.'),
+            DropdownButtonFormField<String>(value: a, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Takım A'),
+              items: [for(final e in match.teamASlots.entries) DropdownMenuItem(value: e.key, child: Text('${e.value.name} · ${positionToText(e.value.position)}', overflow: TextOverflow.ellipsis))],
+              onChanged: (v) => change(() { a = v; b = null; })),
+            DropdownButtonFormField<String>(key: ValueKey(a), value: b, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Takım B'),
+              items: [for(final e in choices) DropdownMenuItem(value: e.key, child: Text('${e.value.name} · ${positionToText(e.value.position)}', overflow: TextOverflow.ellipsis))],
+              onChanged: choices.isEmpty ? null : (v) => change(() => b = v)),
+            if (a != null && choices.isEmpty) const Text('Karşı takımda aynı mevkide oyuncu yok.'),
+          ]), actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: a == null || b == null ? null : () => Navigator.pop(dialog, true), child: const Text('Takas et')),
+          ]);
+      }));
+    if (confirmed != true || a == null || b == null || !mounted || !context.mounted) return;
+    setState(() => _replacing = true);
+    try {
+      final size = TeamSize.values.firstWhere((s) => s.label == match.teamSizeLabel, orElse: () => TeamSize.eight);
+      final result = TeamResult(formation: formationById(match.formationId, fallback: size),
+        teamASlots: match.teamASlots, teamBSlots: match.teamBSlots,
+        balancingRatings: {for (final p in match.allPlayers) p.id: controller.players.any((x)=>x.id==p.id) ? controller.effectiveRatingForPlayer(p.id) : p.rating});
+      await controller.savePlannedLayout(match, result.swapBetweenTeams(a!, b!));
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Takas kaydedildi.')));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Takas kaydedilemedi. Maçı yenileyin.')));
+    } finally { if (mounted) setState(() => _replacing = false); }
+  }
 
   Future<void> _replacePlayer(BuildContext context, MatchRecord match, {int? outgoingId}) async {
     if (_replacing || !_canReplace(match)) return;

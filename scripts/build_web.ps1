@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 function Invoke-FlutterStep {
     param(
@@ -14,7 +14,7 @@ function Invoke-FlutterStep {
     }
 }
 
-Write-Host '== KadroKurucu v3.2.0 web release ==' -ForegroundColor Cyan
+Write-Host '== KadroKurucu v3.1.2 web release ==' -ForegroundColor Cyan
 
 if (-not (Test-Path 'supabase.dev.json')) {
     Write-Host 'HATA: supabase.dev.json bulunamadi.' -ForegroundColor Red
@@ -39,7 +39,7 @@ if ($webHelp -match '--pwa-strategy') {
 }
 Invoke-FlutterStep -Title 'flutter build web --release' -Arguments $buildArgs
 $meta = Get-Content 'build/web/version.json' -Raw | ConvertFrom-Json
-if ($meta.version -ne '3.2.0' -or [string]$meta.build_number -ne '31') { throw 'Beklenen versiyon 3.2.0+31 degil.' }
+if ($meta.version -ne '3.1.2' -or [string]$meta.build_number -ne '31') { throw 'Beklenen versiyon 3.1.2+31 degil.' }
 if (-not (Test-Path 'build/web/kadro_version.js')) { throw 'Versiyon kontrol dosyasi eksik.' }
 
 Write-Host 'Build basarili: build/web' -ForegroundColor Green

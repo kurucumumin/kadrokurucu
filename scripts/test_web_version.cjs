@@ -6,7 +6,7 @@ async function run(build, name='kadro_kurucu_app') {
   let check;
   const children=[];
   const doc={baseURI:'https://kadrokurucu.com/',hidden:false,body:{append: el=>children.push(el)},createElement:()=>({style:{},setAttribute(){},append(...nodes){this.nodes=nodes;},remove(){}}),addEventListener(){}};
-  const ctx={document:doc,window:{addEventListener(){}},URL,AbortController,Date,Number,console,setTimeout:(fn,ms)=>{if(ms===4000)check=fn;return 1;},clearTimeout(){},setInterval(){},fetch:async()=>({ok:true,json:async()=>({app_name:name,version:'3.2.0',build_number:String(build)})})};
+  const ctx={document:doc,window:{addEventListener(){}},URL,AbortController,Date,Number,console,setTimeout:(fn,ms)=>{if(ms===4000)check=fn;return 1;},clearTimeout(){},setInterval(){},fetch:async()=>({ok:true,json:async()=>({app_name:name,version:'3.1.2',build_number:String(build)})})};
   vm.runInNewContext(code,ctx);
   await check();
   return children;
